@@ -1,4 +1,67 @@
 % Appendix of the paper, shared by all venue versions (see body.tex).
+\input{notation}
+
+\section{Proofs}
+\label{app:proofs}
+We use the notation of Section~\ref{sec:method}. For a seed block with parameters $\tilde\theta=(\tilde W_{\mathrm{gate}},\tilde W_{\mathrm{up}},\tilde W_{\mathrm{down}})$, the split block $\theta'=\Split(\tilde\theta)$ has copies $W^{(k)}_{\mathrm{gate}},W^{(k)}_{\mathrm{up}}\in\R^{\dff\times d}$ (the top and bottom halves of $\Wg'$ and $\Wu'$) and $W^{(k)}_{\mathrm{down}}\in\R^{d\times\dff}$ (the left and right halves of $\Wd'$), $k\in\{1,2\}$. We say that $\theta'$ is \emph{split-consistent with} $\tilde\theta$ if $W^{(k)}_{\mathrm{gate}}=\tilde W_{\mathrm{gate}}$, $W^{(k)}_{\mathrm{up}}=\tilde W_{\mathrm{up}}$ and $W^{(k)}_{\mathrm{down}}=\tfrac12\tilde W_{\mathrm{down}}$ for both $k$, i.e.\ if $\theta'=\Split(\tilde\theta)$.
+
+\begin{lemma}[Gradient identity]
+\label{lem:grad}
+Let every SwiGLU block of the split network be split-consistent with the corresponding block of the seed, and let both networks share $\psi$. Then on every mini-batch the two networks have the same loss, and
+\begin{equation}
+\begin{aligned}
+    \nabla_{W^{(k)}_{\mathrm{gate}}}\mathcal{L}'&=\tfrac12\nabla_{\tilde W_{\mathrm{gate}}}\mathcal{L}, \\
+    \nabla_{W^{(k)}_{\mathrm{up}}}\mathcal{L}'&=\tfrac12\nabla_{\tilde W_{\mathrm{up}}}\mathcal{L},\\
+    \nabla_{W^{(k)}_{\mathrm{down}}}\mathcal{L}'&=\nabla_{\tilde W_{\mathrm{down}}}\mathcal{L}, \\
+    \nabla_{\psi}\mathcal{L}'&=\nabla_{\psi}\mathcal{L},
+\end{aligned}
+    \label{eq:gradid}
+\end{equation}
+for both $k$ and every block, where $\mathcal{L}'$ and $\mathcal{L}$ are the losses of the split and the seed network.
+\end{lemma}
+\begin{proof}
+By Lemma~\ref{lem:invariance}, each split block computes the same function of its input as the seed block, so every intermediate activation, the output and the loss coincide; moreover, since the blocks agree as functions on all of $\R^d$, their Jacobians with respect to the input agree too, and hence so do all back-propagated signals outside the split blocks. This gives the last identity, and it shows that the gradient of the loss with respect to the output $y$ of any block is the same vector $\bar y$ in both networks (we treat one token position; sums over positions and batch elements are linear and preserve every identity).
+
+In the seed block $y=\tilde W_{\mathrm{down}}h$ with $h=\SiLU(\tilde W_{\mathrm{gate}}x)\odot(\tilde W_{\mathrm{up}}x)$, so $\nabla_{\tilde W_{\mathrm{down}}}\mathcal{L}=\bar y\,h^\top$ and $\bar h:=\nabla_h\mathcal{L}=\tilde W_{\mathrm{down}}^\top\bar y$. In the split block $y=W^{(1)}_{\mathrm{down}}h^{(1)}+W^{(2)}_{\mathrm{down}}h^{(2)}$ with $h^{(k)}=\SiLU(W^{(k)}_{\mathrm{gate}}x)\odot(W^{(k)}_{\mathrm{up}}x)=h$. Hence $\nabla_{W^{(k)}_{\mathrm{down}}}\mathcal{L}'=\bar y\,(h^{(k)})^\top=\bar y\,h^\top$, the third identity, and $\nabla_{h^{(k)}}\mathcal{L}'=(W^{(k)}_{\mathrm{down}})^\top\bar y=\tfrac12\bar h$. Since $h^{(k)}$ depends on $(W^{(k)}_{\mathrm{gate}},W^{(k)}_{\mathrm{up}})$ exactly as $h$ depends on $(\tilde W_{\mathrm{gate}},\tilde W_{\mathrm{up}})$, and the two are evaluated at the same point, the chain rule gives gradients equal to those of the seed with $\bar h$ replaced by $\tfrac12\bar h$, which are the first two identities.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:lr}]
+We show by induction on $t$ that (I) $\theta'_t=\Split(\tilde\theta_t)$ and $\psi'_t=\tilde\psi_t$, and (II) the Adam moments of the split network satisfy, for both copies $k$ and every block,
+\begin{align*}
+\mu^{(k)}_{\mathrm{gate},t}&=\tfrac12\tilde\mu_{\mathrm{gate},t}, & \nu^{(k)}_{\mathrm{gate},t}&=\tfrac14\tilde\nu_{\mathrm{gate},t},\\
+\mu^{(k)}_{\mathrm{down},t}&=\tilde\mu_{\mathrm{down},t}, & \nu^{(k)}_{\mathrm{down},t}&=\tilde\nu_{\mathrm{down},t},
+\end{align*}
+with the same relations for $\Wu$ as for $\Wg$ and equal moments for $\psi$. At $t=0$, (I) holds by construction and (II) because all moments are zero.
+
+Assume (I) and (II) at $t-1$. By (I) and Lemma~\ref{lem:grad}, the gradients at step $t$ satisfy \eqref{eq:gradid}, so the moment recursions in \eqref{eq:adamw}, which are linear in $g_t$ and in $g_t^2$ respectively, give (II) at $t$. The bias corrections in $\hat\mu_t,\hat\nu_t$ are identical in both networks; we drop the index $t$. For a copy of $\Wg$ (or $\Wu$), with constant $\epsilon$,
+\begin{equation*}
+\frac{\hat\mu^{(k)}}{\sqrt{\hat\nu^{(k)}}+\epsilon}=\frac{\tfrac12\tilde{\hat\mu}}{\tfrac12\sqrt{\tilde{\hat\nu}}+\epsilon}=\frac{\tilde{\hat\mu}}{\sqrt{\tilde{\hat\nu}}+2\epsilon},
+\end{equation*}
+which is the seed's update direction with constant $2\epsilon$. Both the copy and the seed matrix equal $\tilde W_{\mathrm{gate},t-1}$ before the step and use the same $\eta_t$ and $\lambda$, so $W^{(k)}_{\mathrm{gate},t}=\tilde W_{\mathrm{gate},t}$. For a copy of $\Wd$ the update direction $u:=\hat\mu/(\sqrt{\hat\nu}+\epsilon)$ is the same as the seed's, and
+\begin{align*}
+W^{(k)}_{\mathrm{down},t}&=\tfrac12\tilde W_{\mathrm{down},t-1}-\eta_t\lambda\cdot\tfrac12\tilde W_{\mathrm{down},t-1}\\
+&\quad-\eta_t u\\
+&=\tfrac12\Big(\tilde W_{\mathrm{down},t-1}-(2\eta_t)\tfrac{\lambda}{2}\,\tilde W_{\mathrm{down},t-1}\\
+&\qquad\quad-(2\eta_t)\,u\Big)\\
+&=\tfrac12\tilde W_{\mathrm{down},t},
+\end{align*}
+where the last equality is the seed's AdamW step with learning rate $2\eta_t$ and weight decay $\lambda/2$. The parameters $\psi$ receive equal gradients and moments and use the same hyperparameters, so $\psi'_t=\tilde\psi_t$. This proves (I) at $t$, and equal functions and losses follow from Lemma~\ref{lem:invariance}.
+\end{proof}
+
+\begin{proof}[Proof of Remark~\ref{rem:sgd}]
+With SGD and no weight decay, $w_t=w_{t-1}-\eta g_t$. By Lemma~\ref{lem:grad}, a copy of $\Wg$ moves by $-\tfrac12\eta\tilde g$, the seed's step at learning rate $\eta/2$; a copy of $\Wd$ moves by $-\eta\tilde g$, so $W^{(k)}_{\mathrm{down}}=\tfrac12\tilde W_{\mathrm{down}}-\eta\tilde g=\tfrac12(\tilde W_{\mathrm{down}}-2\eta\tilde g)$, the seed's step at learning rate $2\eta$. Induction on $t$ completes the argument.
+\end{proof}
+
+\section{Synthetic Sanity Check}
+\label{app:synthetic}
+Figure~\ref{fig:training_curve} checks Lemma~\ref{lem:invariance} in training on a two-layer SwiGLU Transformer and a synthetic language-modelling task. The model is trained for 80 steps at $\dff=64$, split to $\dff=128$, and trained for 120 more steps at the same learning rate with a fresh AdamW state. Both splits continue from the seed's loss without a spike, whereas a $\dff=128$ model trained from scratch starts from a random initialisation. This experiment has no matched-learning-rate control, so it shows function preservation only; it says nothing about whether the added capacity helps, which is the question Section~\ref{sec:results} answers.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\figwidth]{dps_llm_training_curve.png}
+    \caption{\textbf{Split on a synthetic language-modelling task.} A two-layer SwiGLU Transformer with $\dff=64$ is trained for 80 steps and split to $\dff=128$ (dashed line). The naive split and DPS-LLM continue without a loss spike; the $\dff=128$ model trained from scratch starts from a random initialisation.}
+    \label{fig:training_curve}
+\end{figure}
 
 \section{Additional Growth Regimes}
 \label{app:regimes}

@@ -59,7 +59,7 @@ def main_table(df):
                         + f" & {signed(diff.mean())} ({p:.2f}) \\\\")
         rows.append("\\midrule")
     rows = rows[:-1]
-    header = (r"\textbf{Model} & \textbf{Data} & \textbf{Base} & \textbf{Base, 2$\times$ lr $W_{down}$} & "
+    header = (r"\textbf{Model} & \textbf{Data} & \textbf{Base} & \textbf{Base, 2$\times$ lr $W_{\mathrm{down}}$} & "
               r"\textbf{Naive split} & \textbf{Gaussian split} & \textbf{DPS-LLM} & \textbf{DPS $-$ ctrl ($p$)} \\")
     return "\n".join([r"\begin{tabular}{@{}llcccccc@{}}", r"\toprule", header,
                       r"\midrule", *rows, r"\bottomrule", r"\end{tabular}"])

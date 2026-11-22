@@ -31,7 +31,7 @@ STYLE = {  # method substring -> (label, colour, linestyle, linewidth)
     "Base": ("Base (no split)", "#6D28D9", "-", 2.0),
     "Naive": ("Naive split ($C=0$)", "#D97706", "--", 2.0),
     "Gaussian": ("Gaussian split", "#0891B2", "-.", 2.0),
-    "DPS": ("DPS-LLM (ours)", "#2563EB", "-", 2.4),
+    "DPS": ("DPS-LLM (anti-symmetric)", "#2563EB", "-", 2.4),
 }
 TASKS = [("GSM8K", "(a) GSM8K"), ("Alpaca", "(b) Alpaca-Cleaned")]
 

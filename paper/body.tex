@@ -4,141 +4,194 @@
 \providecommand{\figwidth}{\columnwidth}          % width of single-column figures
 \providecommand{\appref}[1]{Appendix~\ref{#1}}   % IJCAI: appendix is supplementary
 \providecommand{\ethicsheading}{Ethics Statement} % ICML: Impact Statement
+\input{notation}
 
 \begin{abstract}
-Growing a pre-trained large language model (LLM) in place, instead of training a larger one from scratch, needs an expansion that preserves the model's function and a way to make the added parameters useful.
-We study \textbf{Discriminative Parameter Splitting for LLMs (DPS-LLM)}, which doubles the intermediate width of every SwiGLU feed-forward block by duplicating the gate and up projections and the $\tfrac{1}{2}$-scaled down projection, and breaks the symmetry of the copies with a polarity-preserving, anti-symmetric perturbation adapted from LSTM acoustic models.
-We prove that the split is exactly function-preserving and that the anti-symmetric pairing cancels first-order output drift, and confirm both on eight open-weight models from 360M to 1.7B parameters: in float32, the DPS split changes validation perplexity by at most $1.3\times10^{-6}$, two orders of magnitude less than Gaussian noise of the same size.
-Its effect on fine-tuning is not what growth methods assume. We prove that under Adam an exact split trains like its seed with a doubled learning rate on the down projection, and a matched control, the unexpanded model with that learning rate, reproduces the split's perplexity reduction on every model and dataset, within $0.18$ points in 15 of 18 settings and within seed noise in the other three.
-The perturbation does not break the symmetry: in float32 the distance between paired neurons stays constant during fine-tuning, and DPS-LLM, Gaussian noise and exact duplication are statistically indistinguishable. At each model's best learning rate, the split model, 54--75\% larger, is ahead of its seed on only three of nine settings.
-We release code, notebooks and all per-seed results, and argue that evaluations of model growth need matched learning-rate controls.
+Function-preserving width expansion grows a pre-trained network without changing its output, and is usually evaluated by fine-tuning the grown model and its seed with the same hyperparameters.
+We show that this comparison is confounded.
+For the SwiGLU feed-forward blocks of modern large language models (LLMs), the standard split, which duplicates the rows of the gate and up projections and halves the duplicated columns of the down projection, is \emph{exactly} equivalent under AdamW to training the unexpanded seed with twice the learning rate on the down projection; we give the complete hyperparameter map, including Adam's $\epsilon$ and decoupled weight decay.
+The equivalence implies a matched control, which we evaluate on eight open-weight models from 360M to 1.7B parameters, two datasets and three seeds.
+The control reproduces the effect of three split variants (exact duplication, Gaussian noise, and an anti-symmetric, sign-preserving perturbation) in every setting: within $0.18$ perplexity points in 15 of 18 settings and within seed noise in the other three.
+Both the apparent gains of splitting (up to $+3.6$ points) and its losses (up to $-7.1$) are therefore step-size effects.
+Symmetry-breaking perturbations do not make the added capacity useful: in float32 the distance between paired neurons is preserved but never amplified during fine-tuning, and at each model's best learning rate the split model, with 54--75\% more parameters, is ahead of its seed in only three of nine settings.
+We also show that pairing the perturbations anti-symmetrically removes every odd-order term of the output drift, which lowers the perplexity change at the split by two orders of magnitude relative to Gaussian noise, and that in bfloat16 a perturbation of the usual size is rounded away.
+Our experiments are short fine-tuning runs (50 updates); within this regime, they indicate that growth methods should be compared against matched learning-rate controls, and that symmetry breaking should be measured rather than assumed.
 \end{abstract}
 
 % -----------------------------------------------------------------------------
 \section{Introduction}
-Transformer LLMs \citep{vaswani2017attention,touvron2023llama,qwen2024technical} are almost always trained under a \emph{static} paradigm: every dimension of the network is fixed \textit{a priori}, the weights are drawn from a random initialization \citep{glorot2010understanding,he2015delving}, and the model is trained end-to-end.
-Scaling laws \citep{kaplan2020scaling,hoffmann2022chinchilla} make the cost of this paradigm explicit: a larger model must be trained from scratch, spending much of its early budget on features a smaller model already possesses.
-The same rigidity appears at fine-tuning time. When a compact model saturates its parametric capacity on a domain-specific task, practitioners must either accept the plateau or restart with a larger architecture.
+Training a larger model from scratch spends much of its early budget on features a smaller model already has \citep{kaplan2020scaling,hoffmann2022chinchilla}.
+\emph{Model growth} avoids this: a compact \emph{seed} is enlarged and training continues from its weights \citep{chen2015net2net,gong2019stacking,chen2022bert2bert,wang2023ligo,samragh2024hypercloning}.
+Two properties are usually required of a growth operator.
+It should be \emph{function-preserving}, so that the grown model starts from the seed's loss, and the duplicated parameters should be \emph{distinguishable}, because identical copies receive identical gradients and the added capacity would otherwise never be used \citep{chen2015net2net}.
+The second requirement is commonly met by adding a small perturbation to the copies.
 
-Progressive growth offers an alternative: begin with a compact \emph{seed} model and enlarge it during training \citep{chen2015net2net,gong2019stacking,chen2022bert2bert,wang2023ligo}.
-Two requirements make growth practical for modern LLMs.
-First, the expansion must be \emph{function-preserving}, so that the grown model neither loses the seed's knowledge nor suffers a loss spike.
-Second, the duplicated parameters must be \emph{distinguishable}; otherwise identical copies receive identical gradients and the added capacity is never used \citep{chen2015net2net}.
-Existing work on Transformers has addressed these requirements for pre-LayerNorm blocks with ReLU or GELU feed-forward layers \citep{chen2022bert2bert,wang2024lemon}, but gated SwiGLU blocks \citep{shazeer2020glu}, which are now standard in LLaMA, Mistral, Gemma, Qwen and SmolLM, multiply two projections element-wise, so naive duplication doubles the block's output.
+A growth operator is typically judged by fine-tuning or continuing to train the grown model and comparing it with the seed, or with a model trained from scratch, at shared hyperparameters.
+This paper shows that for adaptive optimisers, the shared-hyperparameter comparison does not isolate added capacity.
+Consider the function-preserving width split of a SwiGLU block \citep{shazeer2020glu}, the feed-forward layer of LLaMA, Mistral, Qwen, Gemma, SmolLM and OLMo: the rows of the gate and up projections are duplicated and the duplicated columns of the down projection are halved, as in Net2WiderNet \citep{chen2015net2net}.
+Each copy of a hidden unit then receives half the gradient of the original on its incoming weights and the full gradient on its outgoing weights.
+Adam normalises the scale of the first and ignores the duplication of the second, so the split model moves its down projection twice as far per step as the seed.
+In other words, until the copies separate, the grown model \emph{is} the seed with a larger learning rate on one matrix.
 
-We adapt \emph{Discriminative Parameter Splitting} \citep{irfan2021discriminative}, originally developed for growing LSTM acoustic models, to SwiGLU Transformers, and ask whether it delivers on both requirements when a pre-trained LLM is fine-tuned. Our contributions are:
+\paragraph{Contributions.}
 \begin{itemize}
-    \item \textbf{An exact function-preserving SwiGLU split with drift-cancelling noise.} Duplicating the rows of $W_{gate}$ and $W_{up}$ and the columns of $\tfrac{1}{2}W_{down}$ doubles $d_{ffn}$ with provably identical output (Theorem~\ref{thm:invariance}), and a polarity-signed, anti-symmetric perturbation cancels first-order drift (Proposition~\ref{prop:drift}). Both hold on real checkpoints.
-    \item \textbf{A split is a learning-rate change.} Under Adam, an exact split trains like its seed with a doubled learning rate on $W_{down}$ (Proposition~\ref{prop:lr}). We introduce the matched control this implies and show that it reproduces the split's gains.
-    \item \textbf{A controlled benchmark.} On eight open-weight models from four families (360M--1.7B), two datasets, five conditions, three seeds, per-model learning-rate sweeps and ablations, we find no gain from added capacity and no symmetry breaking during fine-tuning.
-    \item \textbf{A precision pitfall.} In bfloat16 the default perturbation is rounded away entirely; we give a stochastic-rounding protocol under which it survives.
+    \item \textbf{An exact equivalence (Theorem~\ref{thm:lr}).} Under AdamW, the trajectory of an exactly split model coincides with that of the seed trained with learning rate $2\eta$, weight decay $\lambda/2$ on $\Wd$ and $\epsilon$ doubled on $\Wg$ and $\Wu$. The same argument gives the SGD counterpart, and it relates the shared-learning-rate comparison to the width scaling prescribed by $\mu$P \citep{yang2021tensor}.
+    \item \textbf{A matched control and a controlled benchmark.} On eight open-weight models (360M--1.7B, four families), two datasets, five conditions and three seeds, the control reproduces the effect of every split variant we test, including its apparent gains and losses relative to the seed. At each model's best learning rate, the split model is not consistently better than the seed.
+    \item \textbf{No symmetry breaking during fine-tuning.} Neither Gaussian noise nor an anti-symmetric, sign-preserving perturbation separates the copies: the distance between them is preserved but never grows, which we explain by the scale invariance of Adam.
+    \item \textbf{Drift and precision of the perturbation.} Anti-symmetric pairing makes the output drift an even function of the perturbation (Proposition~\ref{prop:drift}), so the split changes perplexity by two orders of magnitude less than Gaussian noise of the same size. In bfloat16 a perturbation of relative size $10^{-4}$ is rounded away; we give a protocol under which it survives.
 \end{itemize}
-We also describe, and release code for, two further regimes of the same operator---dense-to-Mixture-of-Experts (MoE) upcycling and LoRA rank doubling---which we leave for empirical evaluation in future work (\appref{app:regimes}).
-
-\begin{figure}[t]
-    \centering
-    \includegraphics[width=\figwidth]{dps_llm_training_curve.png}
-    \caption{\textbf{Controlled split on a synthetic language-modelling task.} A two-layer SwiGLU Transformer with $d_{ffn}=64$ is trained for 80 steps and then split to $d_{ffn}=128$ (dashed line). Both split variants continue without a loss spike, whereas the $d_{ffn}=128$ model trained from scratch spends its first 80 steps re-learning what the seed already knows. DPS-LLM and plain duplication converge to the same loss as the full model by step 200.}
-    \label{fig:training_curve}
-\end{figure}
+Taken together, the results show that a gain measured after growth at shared hyperparameters can be produced entirely by the change in effective step size, and they give a cheap control that separates the two.
 
 % -----------------------------------------------------------------------------
 \section{Related Work}
 \paragraph{Function-preserving growth.}
-Net2Net \citep{chen2015net2net} introduced \emph{Net2WiderNet} and \emph{Net2DeeperNet}, which widen or deepen a network without changing its function, and noted that a small amount of noise is needed to break the symmetry of copied units. Network morphism \citep{wei2016morphism} generalised the idea to arbitrary non-linear morphisms.
-For Transformers, progressive stacking \citep{gong2019stacking} and staged training \citep{shen2022staged} grow depth and width of BERT-style encoders; bert2BERT \citep{chen2022bert2bert} extends Net2Net to attention blocks with function-preserving and advanced knowledge initialisation; LiGO \citep{wang2023ligo} learns a linear growth operator from the small model; MSG \citep{yao2024msg} and LEMON \citep{wang2024lemon} obtain lossless expansion for pre-LayerNorm blocks by masking or by an explicit average-and-cancel construction.
-Depth up-scaling \citep{kim2024solar} and HyperCloning \citep{samragh2024hypercloning} apply the same principle to decoder-only LLMs, the latter by tiling weights of a small model into a wider one.
-DPS-LLM belongs to this family but targets the gated SwiGLU block specifically, where the $\tfrac{1}{2}$ factor must be placed on the down projection to preserve function.
+Net2Net \citep{chen2015net2net} widens or deepens a network without changing its function and notes that noise is needed to break the symmetry of copied units; network morphism \citep{wei2016morphism} generalises the idea to non-linear morphisms.
+For Transformers, progressive stacking \citep{gong2019stacking} and staged training \citep{shen2022staged} grow the depth and width of BERT-style encoders, bert2BERT \citep{chen2022bert2bert} extends Net2Net to attention blocks, LiGO \citep{wang2023ligo} learns a linear growth operator, and MSG \citep{yao2024msg} and LEMON \citep{wang2024lemon} obtain lossless expansion of pre-LayerNorm blocks. Depth up-scaling \citep{kim2024solar} and HyperCloning \citep{samragh2024hypercloning} apply the same principle to decoder-only LLMs.
+The split we analyse is Net2WiderNet with uniform splitting, applied to the gated SwiGLU block, where the factor $\tfrac12$ must be placed on the down projection.
+LEMON already observes that expanded models need their own learning-rate schedule; Theorem~\ref{thm:lr} gives an exact account of why, for duplication-based width growth under Adam.
 
-\paragraph{Neuron splitting.}
-Splitting steepest descent \citep{liu2019splitting}, Firefly descent \citep{wu2020firefly} and GradMax \citep{evci2022gradmax} choose \emph{which} neurons to split and \emph{how} to perturb the copies using second-order or gradient information. These methods are principled but require extra computation per split; DPS-LLM instead splits every neuron and uses a closed-form, gradient-free perturbation whose only statistic is the standard deviation of the weight matrix.
+\paragraph{Learning rate and width.}
+The maximal-update parameterisation ($\mu$P) \citep{yang2021tensor} prescribes how initialisation and per-layer learning rates should scale with width so that training dynamics stay comparable across widths; for Adam, the learning rate of a hidden weight matrix scales inversely with its fan-in. Splitting doubles the fan-in of $\Wd$ while the learning rate is usually kept fixed, which, as we show in Remark~\ref{rem:mup}, is exactly the factor of two that Theorem~\ref{thm:lr} identifies.
 
-\paragraph{Mixture-of-Experts upcycling.}
-Sparse upcycling \citep{komatsuzaki2022sparse} initialises MoE experts \citep{shazeer2017outrageously,lepikhin2021gshard,fedus2022switch} by cloning a dense MLP, and \citet{he2024upcycling} study this recipe at scale; Mixtral \citep{jiang2024mixtral} is a widely used dense-to-sparse architecture. Cloned experts are initially identical, so the same symmetry problem arises; our anti-symmetric noise is directly applicable (\appref{app:regimes}).
+\paragraph{Neuron splitting and symmetry breaking.}
+Splitting steepest descent \citep{liu2019splitting}, Firefly descent \citep{wu2020firefly} and GradMax \citep{evci2022gradmax} choose which neurons to split and how to perturb the copies from second-order or gradient information. Splitting steepest descent already displaces the two offspring of a neuron in opposite directions, $\theta\pm\varepsilon v$; we use the same anti-symmetric pairing with a gradient-free direction and analyse its effect on the output drift. The sign-preserving form of the perturbation follows \citet{irfan2021discriminative}, who grew LSTM acoustic models by splitting.
 
-\paragraph{Adapter rank growth.}
-LoRA \citep{hu2021lora} fixes the adapter rank in advance; AdaLoRA \citep{zhang2023adalora} and DyLoRA \citep{valipour2023dylora} adapt the rank during training. Rank doubling by parameter splitting (\appref{app:regimes}) is a complementary, function-preserving way to increase adapter capacity.
-
-\paragraph{Discriminative splitting in speech.}
-\citet{irfan2021discriminative} grew LSTM-RNN acoustic models by duplicating rows and columns of weight matrices and injecting a polarity-preserving perturbation, reporting faster convergence, less over-training and a 1.2\% absolute word-error-rate reduction over Xavier initialisation on a Kaldi/VoxForge recipe. This paper transfers that recipe to Transformers and adds the invariance scaling and the anti-symmetric pairing.
+\paragraph{Mixture-of-Experts and adapters.}
+Sparse upcycling \citep{komatsuzaki2022sparse,he2024upcycling} initialises MoE experts \citep{shazeer2017outrageously,lepikhin2021gshard,fedus2022switch,jiang2024mixtral} by cloning a dense MLP, and adapter methods grow the LoRA rank \citep{hu2021lora,zhang2023adalora,valipour2023dylora}. Both create identical copies and face the same symmetry problem; we describe the corresponding operators in \appref{app:regimes} but do not evaluate them.
 
 % -----------------------------------------------------------------------------
-\section{Method}
-\subsection{Function-preserving SwiGLU width splitting}
-\label{sec:split}
-Modern decoder blocks \citep{shazeer2020glu,touvron2023llama,qwen2024technical} use a gated feed-forward network
+\section{Width Splitting and Its Training Dynamics}
+\label{sec:method}
+
+\paragraph{Notation.}
+Matrices are upper case and vectors lower case; $\odot$ is the element-wise product, $[A;B]$ stacks matrices vertically and $[A\;B]$ horizontally, and $\|\cdot\|$ is the Euclidean or Frobenius norm. A decoder block of model width $d$ contains a gated feed-forward network \citep{shazeer2020glu,touvron2023llama,qwen2024technical}
 \begin{equation}
-    \mathrm{FFN}(x) = W_{down}\,\big(\mathrm{SiLU}(W_{gate}x) \odot W_{up}x\big),
+    \begin{gathered}
+    \FFN_\theta(x) = \Wd\, h_\theta(x), \\
+    h_\theta(x) = \SiLU(\Wg x) \odot (\Wu x),
+    \end{gathered}
     \label{eq:swiglu}
 \end{equation}
-with $W_{gate},W_{up}\in\mathbb{R}^{d_{ffn}\times d_{model}}$, $W_{down}\in\mathbb{R}^{d_{model}\times d_{ffn}}$, and $\mathrm{SiLU}(z)=z\,\sigma(z)$ \citep{hendrycks2016gelu,elfwing2018silu,ramachandran2017swish}. Let $h(x)=\mathrm{SiLU}(W_{gate}x)\odot W_{up}x\in\mathbb{R}^{d_{ffn}}$.
+with parameters $\theta=(\Wg,\Wu,\Wd)$, $\Wg,\Wu\in\R^{\dff\times d}$, $\Wd\in\R^{d\times\dff}$, no biases, and $\SiLU(z)=z/(1+e^{-z})$ applied element-wise \citep{hendrycks2016gelu,elfwing2018silu,ramachandran2017swish}. All other parameters of the network (attention, normalisation, embeddings) are collected in $\psi$, and $\mathcal{L}(\theta,\psi)$ is the training loss on a mini-batch.
 
-To grow $d_{ffn}\to 2d_{ffn}$ we apply \emph{rows extension} to the two incoming projections and \emph{columns extension} with a $\tfrac{1}{2}$ factor to the outgoing projection:
-\begin{align}
-    W_{gate}^{\prime} &= \begin{bmatrix} W_{gate}+\Delta_{gate}^{(1)} \\ W_{gate}+\Delta_{gate}^{(2)} \end{bmatrix}, \label{eq:rows}\\
-    W_{up}^{\prime} &= \begin{bmatrix} W_{up}+\Delta_{up}^{(1)} \\ W_{up}+\Delta_{up}^{(2)} \end{bmatrix}, \label{eq:rows_up}\\
-    W_{down}^{\prime} &= \tfrac{1}{2}\begin{bmatrix} W_{down} & W_{down} \end{bmatrix} \nonumber\\
-    &\quad + \begin{bmatrix} \Delta_{down}^{(1)} & \Delta_{down}^{(2)} \end{bmatrix}. \label{eq:cols}
-\end{align}
+\subsection{The split and its perturbation}
+\label{sec:split}
+Given two perturbations $\Delta^{(k)}=(\Delta_{\mathrm{gate}}^{(k)},\Delta_{\mathrm{up}}^{(k)},\Delta_{\mathrm{down}}^{(k)})$, $k\in\{1,2\}$, of the same shapes as $\theta$, the \emph{perturbed split} $\Split_{\Delta}(\theta)=(\Wg',\Wu',\Wd')$ doubles the hidden width to $2\dff$:
+\begin{equation}
+\begin{aligned}
+    \Wg' &= \begin{bmatrix} \Wg+\Delta_{\mathrm{gate}}^{(1)} \\ \Wg+\Delta_{\mathrm{gate}}^{(2)} \end{bmatrix}\!,\\
+    \Wu' &= \begin{bmatrix} \Wu+\Delta_{\mathrm{up}}^{(1)} \\ \Wu+\Delta_{\mathrm{up}}^{(2)} \end{bmatrix}\!,\\
+    \Wd' &= \big[\, \tfrac12\Wd+\Delta_{\mathrm{down}}^{(1)} \;\; \tfrac12\Wd+\Delta_{\mathrm{down}}^{(2)} \,\big].
+\end{aligned}
+    \label{eq:split}
+\end{equation}
+We write $\Split=\Split_0$ for the exact split. Hidden unit $i$ of the seed becomes units $i$ and $\dff+i$ of the split block, which we call its two \emph{copies}.
 
-\begin{theorem}[Functional invariance]
-\label{thm:invariance}
-With $\Delta=0$, $\mathrm{FFN}'(x)=\mathrm{FFN}(x)$ for every input $x$.
-\end{theorem}
+\begin{lemma}[Function preservation]
+\label{lem:invariance}
+$\FFN_{\Split(\theta)}(x)=\FFN_\theta(x)$ for every $x\in\R^d$. Consequently, applying $\Split$ to every block leaves the output of the network unchanged.
+\end{lemma}
 \begin{proof}
-The stacked gate and up projections produce $[h(x);\,h(x)]$, so
-$\mathrm{FFN}'(x)=\tfrac{1}{2}W_{down}h(x)+\tfrac{1}{2}W_{down}h(x)=W_{down}h(x)$.
+The stacked projections give $h_{\Split(\theta)}(x)=[h_\theta(x);\,h_\theta(x)]$, so $\FFN_{\Split(\theta)}(x)=\tfrac12\Wd h_\theta(x)+\tfrac12\Wd h_\theta(x)=\FFN_\theta(x)$. The second statement follows because every block computes the same function of its input.
 \end{proof}
-Because every block is invariant and the residual stream, attention and normalisation layers are untouched, the whole model is invariant; the loss on any batch is unchanged in exact arithmetic. Without the $\tfrac{1}{2}$ factor the block's output would double, which is the loss spike observed when SwiGLU networks are naively widened.
+Lemma~\ref{lem:invariance} is the SwiGLU instance of Net2WiderNet \citep{chen2015net2net}. Without the factor $\tfrac12$ the output of every block doubles; on SmolLM-360M this raises the validation perplexity from 5.13 to 14.47 (Table~\ref{tab:ablation}).
 
-\subsection{Calculated Anti-Symmetric Noise}
-\label{sec:noise}
-If $\Delta=0$, the two copies of every neuron are identical and receive identical gradients for the rest of training, so the expanded model has no more effective capacity than the seed \citep{chen2015net2net}.
-Isotropic Gaussian noise breaks the tie but is sign-agnostic: it flips the polarity of small weights, which \citet{irfan2021discriminative} found harmful for pre-trained LSTMs.
-We instead use a perturbation whose sign is dictated by the weight it perturbs. For a weight matrix $W$ with element-wise standard deviation $\sigma_W$, draw $u\sim\mathcal{U}(0,1)$ and $n\sim\mathcal{N}(0,1)$ independently per element and set
-\begin{align}
-    f(W) &= \big|(u-\tfrac{1}{2})\cdot C\,\sigma_W\cdot n\big|, \label{eq:f}\\
-    \delta(W) &= \mathrm{sign}(W)\odot f(W), \label{eq:delta}\\
-    \Delta^{(1)} &= +\delta(W), \qquad \Delta^{(2)} = -\delta(W). \label{eq:pair}
-\end{align}
-The modulation constant $C=10^{-4}$ is inherited from the original speech recipe; \eqref{eq:f}--\eqref{eq:delta} are its Equations 5.7--5.8 with the noise scaled by $\sigma_W$ so that the same $C$ transfers across layers of different magnitude. Equation~\eqref{eq:pair} is new: the two copies receive \emph{opposite} perturbations. For $W_{down}$ the noise is computed on the already-halved matrix.
+\paragraph{Anti-symmetric, sign-preserving perturbation.}
+We call a pair \emph{anti-symmetric} if $\Delta^{(2)}=-\Delta^{(1)}$, and write $\Delta=\Delta^{(1)}$. In the variant we evaluate (named DPS-LLM in tables and figures), each component of $\Delta$ is computed from the matrix $W$ it perturbs as
+\begin{equation}
+    \Delta(W) = \mathrm{sign}(W)\odot\big|\,(U-\tfrac12)\odot N\,\big|\cdot C\sigma_W,
+    \label{eq:delta}
+\end{equation}
+where $U$ and $N$ have i.i.d.\ entries drawn from $\mathcal{U}(0,1)$ and $\mathcal{N}(0,1)$, $\sigma_W$ is the standard deviation of the entries of $W$ (for $\Wd$, of $\tfrac12\Wd$), and $C$ sets the relative scale \citep{irfan2021discriminative}. Copy 1 moves every weight away from zero, $|w+\Delta(w)|=|w|+|\Delta(w)|$, and copy 2 flips the sign of $w$ only if $|w|<|\Delta(w)|\le\tfrac12C\sigma_W|n|$, which for $C=10^{-4}$ affects $8$--$9\times10^{-6}$ of the weights in our runs.
+As a baseline we use the \emph{Gaussian split}, with $\Delta^{(1)}$ and $\Delta^{(2)}$ independent and i.i.d.\ $\mathcal{N}(0,s^2)$ entries, $s=C\sigma_W/\sqrt{12}$, matching the root-mean-square size of \eqref{eq:delta}, as in Net2Net.
 
-\begin{proposition}[Sign preservation]
-\label{prop:sign}
-Copy 1 satisfies $|w+\delta(w)|=|w|+f(w)>|w|$ for every weight, so no sign is flipped. Copy 2 satisfies $|w-\delta(w)|=\big||w|-f(w)\big|$ and flips sign only if $|w|<f(w)$.
-\end{proposition}
-Since $f(w)\leq\tfrac{1}{2}C\sigma_W|n|$, a flip requires $|w|<\tfrac{1}{2}\cdot10^{-4}\sigma_W|n|$; for approximately Gaussian weights this is a fraction on the order of $10^{-4}$ of the matrix or less, and these weights carry negligible signal. In our runs the measured sign-flip fraction is $8$--$9\times10^{-6}$ (Section~\ref{sec:results}).
-
-\begin{proposition}[First-order drift cancellation]
+\begin{proposition}[Anti-symmetric pairs have no odd-order drift]
 \label{prop:drift}
-With the pairing in \eqref{eq:pair}, $\mathrm{FFN}'(x)=\mathrm{FFN}(x)+O(\|\delta\|^2)$.
+Fix $\theta$ and $x$, and let $D(\Delta^{(1)},\Delta^{(2)})=\FFN_{\Split_\Delta(\theta)}(x)-\FFN_\theta(x)$.
+\begin{enumerate}
+    \item[(i)] For an anti-symmetric pair, $D(\Delta,-\Delta)$ is an even function of $\Delta$. Its Taylor expansion therefore contains no odd-order terms, and
+    \begin{equation}
+        \begin{aligned}
+        D(\Delta,-\Delta)={}&\tfrac12\Wd\,\nabla^2 h[\Delta,\Delta]\\
+        &+2\Delta_{\mathrm{down}}\nabla h[\Delta]+O(\|\Delta\|^4),
+        \end{aligned}
+        \label{eq:drift2}
+    \end{equation}
+    where $\nabla h[\cdot]$ and $\nabla^2h[\cdot,\cdot]$ are the first and second derivatives of $(\Wg,\Wu)\mapsto h_\theta(x)$ applied to $(\Delta_{\mathrm{gate}},\Delta_{\mathrm{up}})$.
+    \item[(ii)] For a general pair, the first-order term is $\tfrac12\Wd\nabla h[\Delta^{(1)}+\Delta^{(2)}]+(\Delta^{(1)}_{\mathrm{down}}+\Delta^{(2)}_{\mathrm{down}})h_\theta(x)$, which vanishes for every $x$ if the pair is anti-symmetric but is almost surely non-zero for the Gaussian split.
+\end{enumerate}
 \end{proposition}
 \begin{proof}
-Write $h_{1}(x)$ and $h_{2}(x)$ for the hidden activations of the two copies. A first-order expansion in $\delta$ gives $h_{1}=h+J\delta x+O(\delta^2)$ and $h_{2}=h-J\delta x+O(\delta^2)$ for the same Jacobian $J$, so $\tfrac{1}{2}W_{down}(h_{1}+h_{2})=W_{down}h+O(\delta^2)$. The down-projection perturbation contributes $\delta_{down}h_{1}-\delta_{down}h_{2}=\delta_{down}(h_{1}-h_{2})=O(\delta^2)$.
+Write $\varphi(\Delta)=h(\Wg+\Delta_{\mathrm{gate}},\Wu+\Delta_{\mathrm{up}};x)$, an analytic function because $\SiLU$ is analytic. By \eqref{eq:split},
+\begin{align*}
+D(\Delta,-\Delta)={}&\tfrac12\Wd\big(\varphi(\Delta)+\varphi(-\Delta)-2\varphi(0)\big)\\
+&+\Delta_{\mathrm{down}}\big(\varphi(\Delta)-\varphi(-\Delta)\big).
+\end{align*}
+The first bracket is even in $\Delta$; the second is odd and is multiplied by a factor linear in $\Delta$, so the product is even. Expanding $\varphi(\pm\Delta)=\varphi(0)\pm\nabla\varphi[\Delta]+\tfrac12\nabla^2\varphi[\Delta,\Delta]\pm O(\|\Delta\|^3)$ gives \eqref{eq:drift2}, with the remainder of order four because odd orders cancel. Part (ii) is the first-order expansion of $(\tfrac12\Wd+\Delta^{(1)}_{\mathrm{down}})\varphi(\Delta^{(1)})+(\tfrac12\Wd+\Delta^{(2)}_{\mathrm{down}})\varphi(\Delta^{(2)})$.
 \end{proof}
-The perturbation therefore does two things at once: it leaves the output unchanged to first order, and it makes $\nabla_{W^{(1)}}\mathcal{L}\neq\nabla_{W^{(2)}}\mathcal{L}$ from the very first update, because the two copies now see different pre-activations. Both statements assume that the perturbation is representable in the weight format. bfloat16 keeps 8 significant bits, so a perturbation of relative size $10^{-4}$ is rounded away for all but the smallest weights; Section~\ref{sec:results} shows that this is what happens in practice.
+For a perturbation of relative size $C$, the drift is thus $O(C^2)$ for anti-symmetric pairs and $O(C)$ for the Gaussian split. Proposition~\ref{prop:drift} assumes the perturbation is representable in the weight format. bfloat16 keeps 8 significant bits, so a perturbation of relative size $10^{-4}$ is rounded away for all but the smallest weights (Section~\ref{sec:results}).
 
-\subsection{An exact split changes the effective learning rate}
+\subsection{An exact split is a learning-rate change}
 \label{sec:lr_equiv}
-Function preservation holds at the moment of the split, but not along the optimisation trajectory. With Adam-type optimisers \citep{kingma2015adam,loshchilov2019adamw}, the split also changes the effective step size of the block.
-\begin{proposition}[Split as learning-rate doubling]
-\label{prop:lr}
-Let the split be exact ($\Delta=0$) and let both models be trained with Adam at learning rate $\eta$. Then, up to Adam's $\epsilon$, the copies stay identical and the split model follows the trajectory of the unsplit model trained with learning rate $\eta$ on $W_{gate},W_{up}$ and $2\eta$ on $W_{down}$.
-\end{proposition}
-\begin{proof}[Proof sketch]
-While the copies are identical, each copy of a row of $W_{gate}$ or $W_{up}$ receives exactly half the gradient of the original row, because it feeds a down-projection column scaled by $\tfrac{1}{2}$; Adam's update is invariant to a constant rescaling of the gradient, so both copies take the step the original would take, and stay identical. Each copy of a column of $W_{down}$ receives the full gradient of the original column, because it sees the same activation; both copies take the original's step, and the effective matrix $W^{(1)}_{down}+W^{(2)}_{down}$ moves twice as far.
-\end{proof}
-The equivalence is exact in exact arithmetic without gradient clipping and with decoupled weight decay ignored; global-norm clipping, which rescales all gradients jointly, and finite precision make it approximate. On a toy SwiGLU block trained with AdamW in float32 for 100 steps, the losses of the exact split and of the unsplit block with a $2\times$ learning rate on $W_{down}$ differ by at most $7\times10^{-6}$, against $2.4\times10^{-2}$ from the unsplit block at the original learning rate. Comparisons between a split model and its seed at one shared learning rate therefore conflate added capacity with a larger step on $W_{down}$; Section~\ref{sec:results} confirms the equivalence on real checkpoints.
+Lemma~\ref{lem:invariance} holds at the moment of the split, but it says nothing about the optimisation that follows. We use AdamW \citep{kingma2015adam,loshchilov2019adamw} in the form implemented in PyTorch: for a parameter group with learning rate $\eta_t$, weight decay $\lambda$, stability constant $\epsilon$ and gradient $g_t$,
+\begin{equation}
+\begin{aligned}
+    \mu_t&=\beta_1\mu_{t-1}+(1-\beta_1)g_t,\\
+    \nu_t&=\beta_2\nu_{t-1}+(1-\beta_2)g_t^{2},\\
+    w_t &= w_{t-1}-\eta_t\lambda\, w_{t-1}-\eta_t\,\frac{\hat\mu_t}{\sqrt{\hat\nu_t}+\epsilon},
+\end{aligned}
+    \label{eq:adamw}
+\end{equation}
+where $\hat\mu_t=\mu_t/(1-\beta_1^t)$, $\hat\nu_t=\nu_t/(1-\beta_2^t)$, $\mu_0=\nu_0=0$, and all operations are element-wise.
 
-\subsection{Applying the operator to a pre-trained LLM}
-The split is applied in place to every decoder layer of a Hugging Face checkpoint \citep{wolf2020transformers}: the three linear layers are replaced by their expanded versions and \texttt{intermediate\_size} is doubled in the configuration. No other tensors change. For Qwen2.5-0.5B this grows $d_{ffn}$ from 4864 to 9728 in all 24 layers (+313.8M parameters); for SmolLM-360M from 2560 to 5120 in all 32 layers (+236.0M).
+\begin{theorem}[Exact split $\equiv$ larger learning rate on $\Wd$]
+\label{thm:lr}
+Let $(\theta_0,\psi_0)$ be the parameters of the seed network, and let the split network start from $(\Split(\theta_0),\psi_0)$, with $\Split$ applied to every SwiGLU block. Train the split network with AdamW \eqref{eq:adamw} at learning rate $\eta_t$, weight decay $\lambda$ and constant $\epsilon$ for all parameters, without gradient clipping. Train the seed network on the same sequence of mini-batches with the same $\beta_1,\beta_2$ and the per-group hyperparameters
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+group & lr & decay & $\epsilon$ \\
+\midrule
+$\Wg$, $\Wu$ (every block) & $\eta_t$ & $\lambda$ & $2\epsilon$ \\
+$\Wd$ (every block) & $2\eta_t$ & $\lambda/2$ & $\epsilon$ \\
+$\psi$ & $\eta_t$ & $\lambda$ & $\epsilon$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Denote the seed iterates by $(\tilde\theta_t,\tilde\psi_t)$ and the split iterates by $(\theta'_t,\psi'_t)$. Then $\theta'_t=\Split(\tilde\theta_t)$ and $\psi'_t=\tilde\psi_t$ for every $t\ge0$; in particular, the two networks compute the same function and have the same loss at every step.
+\end{theorem}
+The proof (\appref{app:proofs}) is an induction on $t$ whose key step is the gradient identity: at $\theta'=\Split(\tilde\theta)$, each copy of a row of $\Wg$ or $\Wu$ receives half the seed's gradient, because it feeds a down-projection column scaled by $\tfrac12$, while each copy of a column of $\Wd$ receives the seed's full gradient, because it sees the same activation. Adam is invariant to the first rescaling, up to $\epsilon$, so both copies of an incoming row take the seed's step and stay equal; both copies of an outgoing column also take the seed's step, so their sum, which is the effective down projection, moves twice as far.
+
+\begin{corollary}[Matched control]
+\label{cor:control}
+Since $\epsilon=10^{-8}$ is negligible against $\sqrt{\nu_t}$ for all but vanishing gradients, and $\eta_t\lambda$ is small, an exactly split model trained at learning rate $\eta$ behaves like the unexpanded seed trained at learning rate $\eta$ with $2\eta$ on every $\Wd$. We call the latter the \emph{matched control}. Any difference between a split model and its seed at a shared learning rate that the control also shows is a step-size effect, not a capacity effect.
+\end{corollary}
+
+\begin{remark}[SGD]
+\label{rem:sgd}
+With SGD and no weight decay, the same gradient identity gives a different map: the exactly split model follows the seed trained with learning rate $\eta/2$ on $\Wg,\Wu$ and $2\eta$ on $\Wd$, because SGD does not normalise the halved gradient of the incoming weights.
+\end{remark}
+
+\begin{remark}[Relation to $\mu$P]
+\label{rem:mup}
+For Adam, $\mu$P scales the learning rate of a hidden weight matrix as $1/\text{fan-in}$ \citep{yang2021tensor}. The split doubles the fan-in of $\Wd$ and leaves that of $\Wg$ and $\Wu$ unchanged, so width-consistent scaling would use $\eta/2$ on the split $\Wd$. By Theorem~\ref{thm:lr}, the split model trained this way is equivalent, up to $\epsilon$ and weight decay, to the seed at its \emph{own} learning rate. The usual shared-learning-rate comparison therefore deviates from width-consistent scaling by exactly the factor of two that the matched control reproduces.
+\end{remark}
+
+\paragraph{When the equivalence is approximate.}
+Three departures from Theorem~\ref{thm:lr} occur in practice. (a) Global-norm gradient clipping rescales all gradients by a factor that differs between the two networks, because the split changes the gradient norm, and Adam is invariant only to a rescaling that is constant over time. (b) Finite precision: the two copies are summed in a different order, and in bfloat16 with stochastic rounding they receive independent rounding errors. (c) A non-zero perturbation $\Delta$, which is the intended way to leave the regime of the theorem. Our control keeps $\epsilon$ and $\lambda$ shared across groups, which changes the per-step weight decay of $\Wd$ by $\eta\lambda/2=2\times10^{-7}$. On a two-layer SwiGLU model trained with AdamW in float32 for 100 steps, the losses of the exact split and of the matched control differ by at most $7\times10^{-6}$, against $2.4\times10^{-2}$ between the exact split and the seed at the shared learning rate. Section~\ref{sec:results} tests whether (a)--(c) matter on real checkpoints.
+
+\paragraph{Why small perturbations are not amplified.}
+Theorem~\ref{thm:lr} also explains why a small $\Delta$ need not separate the copies. If the copies differ by a relative amount of order $C$, their gradients differ by a relative amount of order $C$ as well, and Adam, whose update depends on the normalised gradient, moves both copies by steps that agree to the same relative order. The gap created at the split is then carried along rather than amplified, unless the loss surface itself makes the symmetric configuration unstable, as at a saddle point \citep{liu2019splitting}. Whether that happens during fine-tuning is an empirical question, which we answer by measuring the distance between copies.
+
+\subsection{Applying the split to a pre-trained LLM}
+The split is applied in place to every decoder layer of a Hugging Face checkpoint \citep{wolf2020transformers}: the three linear layers are replaced by their expanded versions and \texttt{intermediate\_size} is doubled in the configuration; no other tensor changes. For Qwen2.5-0.5B this grows $\dff$ from 4864 to 9728 in all 24 layers (+313.8M parameters), and for SmolLM-360M from 2560 to 5120 in all 32 layers (+236.0M).
 
 % -----------------------------------------------------------------------------
 \begin{table*}[t]
 \centering
 \small
 \setlength{\tabcolsep}{3pt}
-\caption{\textbf{Relative validation-perplexity reduction (\%) after fine-tuning}, mean{\scriptsize$\pm$std} over three seeds (higher is better; bold: best mean per row). \emph{Base, 2$\times$ lr $W_{down}$} is the unexpanded model trained with a doubled learning rate on the down projection, the matched control of Proposition~\ref{prop:lr}. \emph{DPS $-$ ctrl}: mean paired difference between DPS-LLM and the control, with the paired $t$-test $p$-value. Models without a mark are fine-tuned in float32 with $C{=}10^{-4}$; $^\dagger$: bfloat16 with stochastic rounding and $C{=}10^{-2}$.}
+\caption{\textbf{Relative validation-perplexity reduction (\%) after fine-tuning}, mean{\scriptsize$\pm$std} over three seeds (higher is better; bold: best mean per row). \emph{Base, 2$\times$ lr $\Wd$} is the matched control of Corollary~\ref{cor:control}: the unexpanded model trained with a doubled learning rate on every down projection. \emph{DPS $-$ ctrl}: mean paired difference between the anti-symmetric split (DPS-LLM) and the control, with the paired $t$-test $p$-value. Models without a mark are fine-tuned in float32 with $C{=}10^{-4}$; $^\dagger$: bfloat16 with stochastic rounding and $C{=}10^{-2}$.}
 \label{tab:empirical_results}
 \vspace{2pt}
 \begin{adjustbox}{max width=\textwidth}\input{tables/main.tex}\end{adjustbox}
@@ -148,16 +201,16 @@ The split is applied in place to every decoder layer of a Hugging Face checkpoin
 \subsection{Setup}
 \label{sec:setup}
 \paragraph{Models and precision.}
-We use eight instruction-tuned open-weight checkpoints with SwiGLU blocks of the form \eqref{eq:swiglu}: SmolLM-360M, SmolLM2-360M and SmolLM2-1.7B \citep{allal2024smollm,allal2025smollm2}, Qwen2.5-0.5B and Qwen2.5-1.5B \citep{qwen2024technical}, TinyLlama-1.1B \citep{zhang2024tinyllama}, Llama-3.2-1B \citep{grattafiori2024llama3}, and OLMo-2-1B \citep{olmo2024olmo2}. The three models below 1B parameters are fine-tuned entirely in float32, where the $C{=}10^{-4}$ perturbation is representable. Models of 1B parameters and more are fine-tuned in bfloat16 to stay within the memory of two 16\,GB GPUs after splitting, with bfloat16 weights, an AdamW update computed in float32 and written back with stochastic rounding \citep{gupta2015deep,zamirai2020revisiting} (so updates smaller than half a unit in the last place are applied in expectation), and $C{=}10^{-2}$, because the split itself is rounded to nearest and a $C{=}10^{-4}$ perturbation would survive in only 0.6\% of entries (Section~\ref{sec:results}). To compare the two protocols on one checkpoint, SmolLM-360M is also run under the bfloat16 protocol (marked $^\dagger$).
+We use eight instruction-tuned open-weight checkpoints with SwiGLU blocks of the form \eqref{eq:swiglu}: SmolLM-360M, SmolLM2-360M and SmolLM2-1.7B \citep{allal2024smollm,allal2025smollm2}, Qwen2.5-0.5B and Qwen2.5-1.5B \citep{qwen2024technical}, TinyLlama-1.1B \citep{zhang2024tinyllama}, Llama-3.2-1B \citep{grattafiori2024llama3}, and OLMo-2-1B \citep{olmo2024olmo2}. The three models below 1B parameters are fine-tuned entirely in float32, where a perturbation with $C{=}10^{-4}$ is representable. Models of 1B parameters and more are fine-tuned in bfloat16 to fit in the memory of two 16\,GB GPUs after splitting, with bfloat16 weights, an AdamW update computed in float32 and written back with stochastic rounding \citep{gupta2015deep,zamirai2020revisiting} (so updates smaller than half a unit in the last place are applied in expectation), and $C{=}10^{-2}$, because the split itself is rounded to nearest and a perturbation with $C{=}10^{-4}$ would survive in only 0.6\% of entries (Section~\ref{sec:results}). To compare the two protocols on one checkpoint, SmolLM-360M is also run under the bfloat16 protocol (marked $^\dagger$).
 
 \paragraph{Data.}
-GSM8K \citep{cobbe2021gsm8k} and Alpaca-Cleaned \citep{taori2023alpaca,yahma2023alpacacleaned}, rendered with fixed templates (\appref{app:prompts}). For GSM8K we fine-tune on 256 examples drawn from the training split and measure perplexity on the first 100 test problems. For Alpaca-Cleaned, which has no test split, a fixed permutation of the training split provides 256 fine-tuning and 100 disjoint validation examples. GSM8K accuracy is exact match of the final number, generated greedily (at most 256 new tokens) for the first 50 test problems, before fine-tuning once per model and after fine-tuning for every run.
+GSM8K \citep{cobbe2021gsm8k} and Alpaca-Cleaned \citep{taori2023alpaca,yahma2023alpacacleaned}, rendered with fixed templates (\appref{app:prompts}). For GSM8K we fine-tune on 256 examples drawn from the training split and measure perplexity on the first 100 test problems. For Alpaca-Cleaned, which has no test split, a fixed permutation of the training split provides 256 fine-tuning and 100 disjoint validation examples. GSM8K accuracy is the exact match of the final number, generated greedily (at most 256 new tokens) for the first 50 test problems, before fine-tuning once per model and after fine-tuning for every run.
 
 \paragraph{Conditions.}
-(1) \emph{Base}: the unmodified checkpoint. (2) \emph{Base, 2$\times$ lr $W_{down}$}: the unmodified checkpoint with a doubled learning rate on every down projection, the matched control of Proposition~\ref{prop:lr}. (3) \emph{Naive split}: Eqs.~\eqref{eq:rows}--\eqref{eq:cols} with $\Delta{=}0$. (4) \emph{Gaussian split}: i.i.d.\ Gaussian noise drawn independently for each copy, as in Net2Net \citep{chen2015net2net}, with standard deviation $C\sigma_W/\sqrt{12}$ so that its RMS matches the calculated noise. (5) \emph{DPS-LLM}: Calculated Anti-Symmetric Noise.
+(1) \emph{Base}: the unmodified checkpoint. (2) \emph{Base, 2$\times$ lr $\Wd$}: the matched control of Corollary~\ref{cor:control}. (3) \emph{Naive split}: the exact split $\Split$. (4) \emph{Gaussian split}. (5) \emph{DPS-LLM}: the anti-symmetric, sign-preserving split \eqref{eq:delta}. Conditions (3)--(5) differ only in the perturbation.
 
 \paragraph{Fine-tuning and evaluation.}
-All conditions share one recipe (Table~\ref{tab:hparams}); only the SwiGLU parameters are trained, so the comparison isolates the expanded block. Validation perplexity \citep{jelinek1977perplexity} is $\exp$ of the mean per-sequence cross-entropy, measured before the first and after the last update. Every condition is run with seeds 42, 43 and 44, which set the noise draw and the order of the training examples; we report mean$\pm$std and paired $t$-tests across seeds. Every 25 steps we record the mean relative distance $\|a-b\|/\tfrac{1}{2}(\|a\|+\|b\|)$ between the two copies of every split neuron (rows of $W_{gate}$, $W_{up}$; columns of $W_{down}$). A \emph{learning-rate sweep} runs Base and DPS-LLM at $\{1,2,5,10\}\times10^{-5}$ on GSM8K (seed 42), and \emph{ablations} on SmolLM-360M/GSM8K (float32, seed 42, 50 steps) vary the noise scale, the pairing and the $\tfrac{1}{2}$ factor.
+All conditions share one recipe (Table~\ref{tab:hparams}); only the SwiGLU parameters are trained, so the comparison isolates the expanded blocks. Validation perplexity \citep{jelinek1977perplexity} is the exponential of the mean per-sequence cross-entropy, measured before the first and after the last update. Every condition is run with seeds 42, 43 and 44, which set the perturbation and the order of the training examples; we report mean$\pm$std and paired $t$-tests across seeds. Every 25 steps we record the mean relative distance $\|a-b\|/\tfrac12(\|a\|+\|b\|)$ between the two copies $a,b$ of every split unit (rows of $\Wg$ and $\Wu$, columns of $\Wd$). A \emph{learning-rate sweep} runs Base and DPS-LLM at $\{1,2,5,10\}\times10^{-5}$ on GSM8K (seed 42), and \emph{ablations} on SmolLM-360M/GSM8K (float32, seed 42, 50 steps) vary the perturbation scale, the pairing and the factor $\tfrac12$.
 
 \paragraph{Pilot in pure bfloat16.}
 An earlier run used pure bfloat16 with round-to-nearest updates, no matched control, Qwen2.5-0.5B and SmolLM-360M, and a 200-step budget. Its results are summarised at the end of Section~\ref{sec:results}; all per-seed data are released.
@@ -174,16 +227,16 @@ An earlier run used pure bfloat16 with round-to-nearest updates, no matched cont
 \midrule
 Hardware & Kaggle, 2$\times$ NVIDIA T4 (16\,GB); runs sequential; layers of the ${\geq}$1B models spread over both GPUs \\
 Precision & float32; or bfloat16 weights with stochastic-rounding AdamW ($^\dagger$) \\
-Optimiser & AdamW \citep{loshchilov2019adamw}, $\beta{=}(0.9,0.999)$, weight decay $0.01$ \\
-Learning rate & $2\times10^{-5}$, constant, no warm-up ($4\times10^{-5}$ on $W_{down}$ for the control) \\
+Optimiser & AdamW \citep{loshchilov2019adamw}, $\beta{=}(0.9,0.999)$, $\epsilon{=}10^{-8}$, weight decay $0.01$ \\
+Learning rate & $2\times10^{-5}$, constant, no warm-up ($4\times10^{-5}$ on $\Wd$ for the control) \\
 Budget & 100 sequences (batch 1, accumulation 2 $\Rightarrow$ 50 updates) \\
 Grad.\ clipping & global norm 1.0 \\
 Max seq.\ length & 256 tokens \\
 Trainable & SwiGLU MLP of every layer; rest frozen \\
 Memory & gradient checkpointing \citep{chen2016checkpointing} \\
-Noise constant & $C{=}10^{-4}$ (float32), $C{=}10^{-2}$ ($^\dagger$); $C{=}0$ (naive) \\
+Perturbation & $C{=}10^{-4}$ (float32), $C{=}10^{-2}$ ($^\dagger$); $C{=}0$ (naive) \\
 Data & 256 train / 100 validation sequences; 50 GSM8K test problems for accuracy \\
-Seeds & 42, 43, 44 (noise draw, example order); data seed 0 \\
+Seeds & 42, 43, 44 (perturbation, example order); data seed 0 \\
 Software & PyTorch \citep{paszke2019pytorch}, Transformers \citep{wolf2020transformers}, Datasets \citep{lhoest2021datasets} \\
 \bottomrule
 \end{tabular}
@@ -199,28 +252,28 @@ Software & PyTorch \citep{paszke2019pytorch}, Transformers \citep{wolf2020transf
 \subsection{Results}
 \label{sec:results}
 
-\paragraph{The split is function-preserving, and the anti-symmetric pairing cancels drift.}
-In float32, validation perplexity immediately after the DPS split differs from the seed's by at most $1.3\times10^{-6}$ across all runs, the same as exact duplication ($1.8\times10^{-6}$, from re-associating floating-point sums), whereas Gaussian noise of the same RMS shifts it by up to $2.1\times10^{-4}$. The ablation (Table~\ref{tab:ablation}) shows the same ordering at every noise scale: at $C{=}10^{-1}$ the DPS drift is $1.3\times10^{-3}$ against $1.5\times10^{-2}$ for Gaussian noise, and the anti-symmetric pairing removes the drift that a symmetric $(+\delta,+\delta)$ pairing leaves ($0$ vs.\ $3.0\times10^{-5}$ at $C{=}10^{-4}$), as Proposition~\ref{prop:drift} predicts. Removing the $\tfrac{1}{2}$ factor raises the initial perplexity from 5.13 to 14.47. Under the bfloat16 protocol the split is rounded to nearest, which alone shifts perplexity by up to 0.02.
+\paragraph{The matched control reproduces every split.}
+In 15 of 18 settings each of the three splits ends within $0.18$ points of the matched control (Table~\ref{tab:empirical_results}, Figure~\ref{fig:benchmark_results}). The exceptions are three noisy GSM8K settings, Qwen2.5-1.5B, SmolLM2-1.7B and Llama-3.2-1B, where the splits are within $0.68$ points of the control and the seed standard deviation is $0.4$--$2.4$. Only one of the eighteen DPS-vs-control comparisons reaches $p<0.05$ (SmolLM-360M/GSM8K, $+0.11$ points). Relative to the seed at the shared learning rate, splitting looks helpful where the seed is limited by its learning rate (SmolLM-360M: $+2.6$ on GSM8K, $+3.6$ on Alpaca) and harmful where a larger step on $\Wd$ overshoots (Qwen2.5-0.5B/Alpaca: $-7.1$; Qwen2.5-1.5B/Alpaca: $-4.3$; TinyLlama: $-1.8$ and $-3.5$; OLMo-2-1B: $-1.0$ and $-2.4$; Llama-3.2-1B: $-5.6$ and $-6.0$). The control moves by the same amounts in every case ($+2.5$, $+3.5$, $-7.1$, $-4.2$, $-1.7$, $-3.4$, $-1.0$, $-2.3$, $-5.6$, $-6.1$). The departures (a)--(c) of Section~\ref{sec:lr_equiv}, including gradient clipping and bfloat16 rounding, therefore do not change the conclusion of Theorem~\ref{thm:lr} on real checkpoints: the differences between split and seed are step-size effects, not capacity effects.
 
-\paragraph{A split behaves like a learning-rate change.}
-In 15 of 18 settings each of the three splits ends within $0.18$ points of the matched control (Table~\ref{tab:empirical_results}, Figure~\ref{fig:benchmark_results}); the exceptions are three noisy GSM8K settings, Qwen2.5-1.5B, SmolLM2-1.7B and Llama-3.2-1B, where the splits are within $0.68$ points of the control and the seed standard deviation is $0.4$--$2.4$. Only one of eighteen DPS-vs-control comparisons reaches $p<0.05$ (SmolLM-360M/GSM8K, $+0.11$ points). Relative to the unexpanded seed at the shared learning rate, splitting looks helpful where the seed is learning-rate-limited (SmolLM-360M: $+2.6$ on GSM8K, $+3.6$ on Alpaca) and harmful where a larger step on $W_{down}$ overshoots (Qwen2.5-0.5B/Alpaca: $-7.1$; Qwen2.5-1.5B/Alpaca: $-4.3$; TinyLlama: $-1.8$ and $-3.5$; OLMo-2-1B: $-1.0$ and $-2.4$; Llama-3.2-1B: $-5.6$ and $-6.0$). The control moves by the same amounts in every case ($+2.5$, $+3.5$, $-7.1$, $-4.2$, $-1.7$, $-3.4$, $-1.0$, $-2.3$, $-5.6$, $-6.1$), so these differences are the step-size effect of Proposition~\ref{prop:lr}, not capacity.
-
-\paragraph{The perturbation does not break the symmetry.}
-In float32 the relative distance between paired neurons after 100 steps equals its value at the split to three significant digits ($5.84\times10^{-5}$ for DPS-LLM and $4.13\times10^{-5}$ for Gaussian noise on SmolLM-360M; Figure~\ref{fig:divergence}a), and exactly zero for naive duplication. Across the ablation the distance scales linearly with $C$ and never grows, and the final perplexity is identical to four significant digits for DPS-LLM at every $C\le10^{-2}$ and for Gaussian noise up to $C{=}10^{-3}$ (Table~\ref{tab:ablation}). This is consistent with Proposition~\ref{prop:lr}: a perturbation of relative size $C$ changes the two copies' gradients by $O(C)$, so Adam, whose update depends on the gradient's direction rather than its scale, moves both copies by almost the same step and the initial gap is preserved rather than amplified. Under the bfloat16 protocol, stochastic rounding of each update pulls the copies apart by itself, so even naive duplication reaches a distance of $3.6\times10^{-3}$ on SmolLM-360M (Figure~\ref{fig:divergence}b) and $5$--$12\times10^{-3}$, 64--89\% of the DPS-LLM distance, on the five models of 1B parameters and more; this still yields no consistent gain. Of the fifty-four pairwise comparisons among the three splits only one reaches $p<0.05$ (Gaussian over naive on SmolLM-360M$^\dagger$/Alpaca, $+0.21$ points), fewer than the 2.7 expected by chance.
+\paragraph{The perturbations do not break the symmetry.}
+In float32 the relative distance between the copies after 100 steps equals its value at the split to three significant digits ($5.84\times10^{-5}$ for DPS-LLM and $4.13\times10^{-5}$ for the Gaussian split on SmolLM-360M; Figure~\ref{fig:divergence}a), and it is exactly zero for the naive split. Across the ablation, the distance scales linearly with $C$ and never grows, and the final perplexity is identical to four significant digits for DPS-LLM at every $C\le10^{-2}$ and for the Gaussian split up to $C{=}10^{-3}$ (Table~\ref{tab:ablation}), as the argument at the end of Section~\ref{sec:lr_equiv} predicts. Under the bfloat16 protocol, stochastic rounding of each update separates the copies by itself, so even the naive split reaches a distance of $3.6\times10^{-3}$ on SmolLM-360M (Figure~\ref{fig:divergence}b) and $5$--$12\times10^{-3}$, 64--89\% of the DPS-LLM distance, on the five models of 1B parameters and more. This separation still yields no consistent gain: of the fifty-four pairwise comparisons among the three splits only one reaches $p<0.05$ (Gaussian over naive on SmolLM-360M$^\dagger$/Alpaca, $+0.21$ points), fewer than the 2.7 expected by chance.
 
 \paragraph{At matched learning rates the larger model does not win.}
-Table~\ref{tab:lr} compares each model's best learning rate for the seed and for DPS-LLM. The differences range from $-3.11$ to $+2.61$ points; the seed is ahead on six of nine settings. The two largest differences come from the largest models. On Qwen2.5-1.5B, DPS-LLM peaks at a lower rate than the seed and diverges at $10^{-4}$ ($-15.6\%$ against $+3.6\%$ for the seed), and on Llama-3.2-1B it degrades much faster than the seed at high rates ($-50.2\%$ against $-15.8\%$ at $10^{-4}$), as expected if the split doubles the effective step on $W_{down}$; on SmolLM2-1.7B both peak at the largest rate swept, so the sweep does not bracket its optimum. Within this budget, the 54--75\% of added parameters do not translate into a consistently lower perplexity.
+Table~\ref{tab:lr} compares the seed and DPS-LLM, each at its own best learning rate. The differences range from $-3.11$ to $+2.61$ points, and the seed is ahead on six of nine settings. The two largest differences come from the largest models. On Qwen2.5-1.5B, DPS-LLM peaks at a lower rate than the seed and diverges at $10^{-4}$ ($-15.6\%$ against $+3.6\%$ for the seed), and on Llama-3.2-1B it degrades much faster than the seed at high rates ($-50.2\%$ against $-15.8\%$ at $10^{-4}$), as expected if the split doubles the effective step on $\Wd$. On SmolLM2-1.7B both peak at the largest rate swept, so the sweep does not bracket its optimum. Within this budget, the 54--75\% of added parameters do not translate into a consistently lower perplexity.
+
+\paragraph{Anti-symmetric pairing removes the drift.}
+In float32, validation perplexity immediately after the DPS-LLM split differs from the seed's by at most $1.3\times10^{-6}$ across all runs, the same as the naive split ($1.8\times10^{-6}$, from re-associating floating-point sums), whereas the Gaussian split of the same size shifts it by up to $2.1\times10^{-4}$. The ablation (Table~\ref{tab:ablation}) shows the same ordering at every scale: at $C{=}10^{-1}$ the DPS-LLM drift is $1.3\times10^{-3}$ against $1.5\times10^{-2}$ for the Gaussian split, and the anti-symmetric pairing removes the drift that a symmetric pairing $(+\Delta,+\Delta)$ leaves ($0$ vs.\ $3.0\times10^{-5}$ at $C{=}10^{-4}$), as Proposition~\ref{prop:drift} predicts. Under the bfloat16 protocol the split is rounded to nearest, which alone shifts perplexity by up to 0.02.
 
 \paragraph{Accuracy.}
-GSM8K exact match on 50 problems is a coarse measure (Table~\ref{tab:accuracy}), but it shows the same pattern. Fine-tuning on reference solutions lowers the accuracy of Qwen2.5-0.5B from 22\% to 9.3\% for the seed and 4.7--5.3\% for the splits and the control, of OLMo-2-1B from 54\% to 16.0\% and 6.7--8.7\%, and of Llama-3.2-1B from 12\% to 3.3\% and 2.7--6.0\%. In all three, the splits stay within 2.6 points (fewer than two problems) of the control, consistent with a larger effective step on $W_{down}$ rather than with the split. The two largest models instead improve: Qwen2.5-1.5B from 12\% to 14.0--17.3\% and SmolLM2-1.7B from 14\% to 32.0--34.0\%, the latter while its GSM8K perplexity falls by less than 1\%, which suggests it mainly learns the answer format; in both, all five conditions lie within 3.3 points, fewer than two of the 50 problems.
+GSM8K exact match on 50 problems is a coarse measure (Table~\ref{tab:accuracy}), but it shows the same pattern. Fine-tuning on reference solutions lowers the accuracy of Qwen2.5-0.5B from 22\% to 9.3\% for the seed and 4.7--5.3\% for the splits and the control, of OLMo-2-1B from 54\% to 16.0\% and 6.7--8.7\%, and of Llama-3.2-1B from 12\% to 3.3\% and 2.7--6.0\%. In all three, the splits stay within 2.6 points (fewer than two problems) of the control, consistent with a larger effective step on $\Wd$. The two largest models instead improve: Qwen2.5-1.5B from 12\% to 14.0--17.3\% and SmolLM2-1.7B from 14\% to 32.0--34.0\%, the latter while its GSM8K perplexity falls by less than 1\%, which suggests that it mainly learns the answer format; in both, all five conditions lie within 3.3 points, fewer than two of the 50 problems.
 
 \paragraph{Pilot in pure bfloat16.}
-With round-to-nearest bfloat16, the $C{=}10^{-4}$ perturbation is absorbed by rounding: the two copies of every neuron kept a cosine similarity of $1.0000$ for 200 steps, and DPS-LLM, Gaussian noise and duplication were statistically indistinguishable ($p\ge0.09$). An emulation of bfloat16 rounding on $\mathcal{N}(0,0.02^2)$ weights shows why: at $C{=}10^{-4}$ the copies differ in only 0.6\% of entries, against 42\% at $C{=}10^{-2}$. The same run also lost most small updates, since an update of $2\times10^{-5}$ is below half a bfloat16 ulp for most weights; SmolLM-360M's base model improved perplexity by 5.3\% in that run despite twice as many steps, against 28.6\% in float32 here.
+With round-to-nearest bfloat16, the perturbation with $C{=}10^{-4}$ is absorbed by rounding: the two copies of every unit kept a cosine similarity of $1.0000$ for 200 steps, and the three splits were statistically indistinguishable ($p\ge0.09$). An emulation of bfloat16 rounding on $\mathcal{N}(0,0.02^2)$ weights shows why: at $C{=}10^{-4}$ the copies differ in only 0.6\% of entries, against 42\% at $C{=}10^{-2}$. The same run also lost most small updates, since an update of $2\times10^{-5}$ is below half a bfloat16 unit in the last place for most weights; SmolLM-360M's seed improved its perplexity by 5.3\% in that run despite twice as many steps, against 28.6\% in float32 here.
 
 \begin{figure}[t]
     \centering
     \includegraphics[width=\figwidth]{pair_divergence.png}
-    \caption{\textbf{Distance between the two copies of each split neuron} during fine-tuning of SmolLM-360M, mean over seeds and datasets. In float32 (a) the gap created by the perturbation is preserved but never grows. Under bfloat16 with stochastic rounding (b) the rounding itself separates the copies, including for exact duplication.}
+    \caption{\textbf{Distance between the two copies of each split unit} during fine-tuning of SmolLM-360M, mean over seeds and datasets. In float32 (a) the gap created by the perturbation is preserved but never grows. Under bfloat16 with stochastic rounding (b) the rounding itself separates the copies, including those of the naive split.}
     \label{fig:divergence}
 \end{figure}
 
@@ -246,21 +299,24 @@ With round-to-nearest bfloat16, the $C{=}10^{-4}$ perturbation is absorbed by ro
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3pt}
-\caption{\textbf{Ablations} on SmolLM-360M/GSM8K, float32, seed 42, 50 steps. \emph{Init drift}: change of validation perplexity caused by the split (base: 5.13). \emph{Red.}: relative perplexity reduction after fine-tuning. \emph{Pair dist.}: relative distance between paired neurons after fine-tuning.}
+\caption{\textbf{Ablations} on SmolLM-360M/GSM8K, float32, seed 42, 50 steps. \emph{Init drift}: change of validation perplexity caused by the split (seed: 5.13). \emph{Red.}: relative perplexity reduction after fine-tuning. \emph{Pair dist.}: relative distance between the copies after fine-tuning.}
 \label{tab:ablation}
 \begin{adjustbox}{max width=\columnwidth}\input{tables/ablation.tex}\end{adjustbox}
 \end{table}
 
 % -----------------------------------------------------------------------------
-\section{Conclusion}
-The function-preserving half of DPS-LLM works as designed: placing the factor $\tfrac{1}{2}$ on the down projection grows the SwiGLU blocks of a pre-trained LLM without changing its output, and the anti-symmetric, polarity-signed perturbation cancels first-order drift in practice, by two orders of magnitude relative to Gaussian noise. The symmetry-breaking half does not take effect during fine-tuning: the gap between paired neurons is preserved but never amplified, so the split model behaves like its seed, and under Adam that means like its seed with a doubled learning rate on $W_{down}$. A matched control reproduces every gain and loss we observe, and at each model's best learning rate the split model is not consistently better than the seed. We draw two lessons for work on model growth. Comparisons of a grown model with its seed at a shared learning rate conflate capacity with step size and need the matched control; and symmetry breaking should be verified by measuring whether the copies diverge, not assumed from the perturbation. Whether larger noise, longer training from scratch-scale budgets, or growth during pre-training changes this picture remains open; the same operator applies to MoE upcycling and LoRA rank growth, which we have not evaluated.
+\section{Discussion and Conclusion}
+For duplication-based width growth under Adam, an exactly split model is its seed with a doubled learning rate on the down projection (Theorem~\ref{thm:lr}). On eight pre-trained LLMs this equivalence survives gradient clipping, finite precision and the perturbations used to break the symmetry: a matched control reproduces every gain and loss of splitting relative to the seed, and at each model's best learning rate the split model is not consistently better. The perturbations do what Proposition~\ref{prop:drift} says at the moment of the split, and anti-symmetric pairing keeps the output unchanged to second order, but during fine-tuning the gap between the copies is carried along rather than amplified, so the added parameters are never used as independent capacity.
+
+We draw two recommendations for work on model growth. First, a grown model should be compared with its seed at matched effective learning rates, either through the control of Corollary~\ref{cor:control} or through a width-consistent parameterisation such as $\mu$P (Remark~\ref{rem:mup}); a comparison at shared hyperparameters conflates capacity with step size. Second, symmetry breaking should be verified by measuring whether the copies diverge, not assumed from the presence of a perturbation.
+Our evidence is limited to short fine-tuning; whether larger perturbations, saddle-point-aware splitting \citep{liu2019splitting,evci2022gradmax}, or growth during pre-training make the added capacity useful is open, and Theorem~\ref{thm:lr} gives the control against which such claims can be tested.
 
 % -----------------------------------------------------------------------------
 \section*{Limitations}
 \textbf{Scale.} We evaluate eight models up to 1.7B parameters, fine-tuned for 50 optimiser updates on 256 examples; capacity effects may only appear with larger models, larger datasets or longer training, and in pre-training rather than fine-tuning.
 \textbf{Statistics.} Three seeds per condition detect only differences of a few tenths of a point; the learning-rate sweep and the ablations use a single seed, and the sweep does not bracket the best rate of SmolLM2-1.7B.
-\textbf{Precision.} The five models of 1B parameters and more use bfloat16 with stochastic rounding and a larger noise scale than the float32 models, so their noise condition is not identical; on SmolLM-360M the two protocols agree within $0.2$ points for every condition.
-\textbf{Scope.} Only width splitting of the MLP was evaluated, with only the MLP parameters trainable; depth growth, attention-head splitting, the MoE and LoRA regimes, and full-parameter fine-tuning are untested. We measure perplexity and GSM8K exact match but not instruction-following quality for Alpaca-Cleaned.
+\textbf{Precision.} The five models of 1B parameters and more use bfloat16 with stochastic rounding and a larger perturbation than the float32 models, so their perturbation condition is not identical; on SmolLM-360M the two protocols agree within $0.2$ points for every condition.
+\textbf{Scope.} Theorem~\ref{thm:lr} covers duplication-based width splitting of bias-free SwiGLU blocks under AdamW and SGD; growth operators that do not duplicate units, such as LiGO, depth growth, attention-head splitting, the MoE and LoRA regimes, and full-parameter fine-tuning are not evaluated. We measure perplexity and GSM8K exact match but not instruction-following quality for Alpaca-Cleaned.
 \textbf{Data provenance.} The Alpaca-Cleaned validation examples come from its training split; they are unseen during our fine-tuning but may have been seen during the checkpoints' original training.
 
 \section*{\ethicsheading}

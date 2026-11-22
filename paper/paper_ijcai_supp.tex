@@ -23,6 +23,11 @@
 \usepackage{adjustbox}
 \newtheorem{theorem}{Theorem}
 \newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+\theoremstyle{plain}
 \ifdefined\FINAL\externaldocument{paper_ijcai_final}\else\externaldocument{paper_ijcai}\fi
 \ifdefined\FINAL
   \newcommand{\repourl}{\url{https://github.com/mirfan899/parameter-splitting-llm}}
@@ -33,7 +38,7 @@
 \newcommand{\citep}{\cite}
 \newcommand{\citet}[1]{\citeauthor{#1}~\shortcite{#1}}
 
-\title{Supplementary Material: Function-Preserving Width Splitting of Pre-trained LLMs: Exact Expansion, a Hidden Learning-Rate Change, and the Limits of Symmetry-Breaking Noise}
+\title{Supplementary Material: Width Splitting under Adam Is a Hidden Learning-Rate Change: Matched Controls for Evaluating LLM Growth}
 \ifdefined\FINAL
 \author{Muhammad Irfan
 \affiliations Independent Researcher}

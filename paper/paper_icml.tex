@@ -26,6 +26,11 @@
 \usepackage{adjustbox}
 \newtheorem{theorem}{Theorem}
 \newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+\theoremstyle{plain}
 \ifdefined\FINAL
   \newcommand{\repourl}{\url{https://github.com/mirfan899/parameter-splitting-llm}}
 \else
@@ -34,14 +39,13 @@
 \fi
 \newcommand{\ethicsheading}{Impact Statement}
 
-\icmltitlerunning{Function-Preserving Width Splitting of Pre-trained LLMs}
+\icmltitlerunning{Width Splitting under Adam Is a Hidden Learning-Rate Change}
 
 \begin{document}
 
 \twocolumn[
-  \icmltitle{Function-Preserving Width Splitting of Pre-trained LLMs: \\
-    Exact Expansion, a Hidden Learning-Rate Change, \\
-    and the Limits of Symmetry-Breaking Noise}
+  \icmltitle{Width Splitting under Adam Is a Hidden Learning-Rate Change: \\
+    Matched Controls for Evaluating LLM Growth}
 
   \begin{icmlauthorlist}
     \icmlauthor{Muhammad Irfan}{ind}

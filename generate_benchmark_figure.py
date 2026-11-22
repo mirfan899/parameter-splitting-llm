@@ -23,10 +23,10 @@ OUTPUTS = [ROOT / "paper" / "multi_model_benchmark_comparison.png",
 
 METHODS = [  # CSV label -> (legend label, colour); colours shared with generate_loss_convergence_figure.py
     ("Base (no split)", "Base (no split)", "#6D28D9"),
-    ("Base (2x W_down lr)", "Base, 2$\\times$ lr on $W_{down}$", "#64748B"),
+    ("Base (2x W_down lr)", "Base, 2$\\times$ lr on $W_{\\mathrm{down}}$", "#64748B"),
     ("Naive split", "Naive split ($C=0$)", "#D97706"),
     ("Gaussian split", "Gaussian split", "#0891B2"),
-    ("DPS-LLM", "DPS-LLM (ours)", "#2563EB"),
+    ("DPS-LLM", "DPS-LLM (anti-symmetric)", "#2563EB"),
 ]
 ORDER = ["SmolLM-360M", "SmolLM2-360M", "Qwen2.5-0.5B", "TinyLlama-1.1B", "Llama-3.2-1B", "OLMo-2-1B",
          "Qwen2.5-1.5B", "SmolLM2-1.7B", "SmolLM-360M-bf16SR"]
