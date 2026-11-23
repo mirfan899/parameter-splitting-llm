@@ -273,13 +273,6 @@ GSM8K exact match on 50 problems is a coarse measure (Table~\ref{tab:accuracy}),
 \paragraph{Pilot in pure bfloat16.}
 With round-to-nearest bfloat16, the perturbation with $C{=}10^{-4}$ is absorbed by rounding: the two copies of every unit kept a cosine similarity of $1.0000$ for 100 updates, and the three splits were statistically indistinguishable ($p\ge0.09$). An emulation of bfloat16 rounding on $\mathcal{N}(0,0.02^2)$ weights shows why: at $C{=}10^{-4}$ the copies differ in only 0.6\% of entries, against 42\% at $C{=}10^{-2}$. The same run also lost most small updates, since an update of $2\times10^{-5}$ is below half a bfloat16 unit in the last place for most weights; SmolLM-360M's seed improved its perplexity by 5.3\% in that run despite twice as many updates, against 28.6\% in float32 here.
 
-\begin{figure}[t]
-    \centering
-    \includegraphics[width=\figwidth]{pair_divergence.png}
-    \caption{\textbf{Distance between the two copies of each split unit} during fine-tuning of SmolLM-360M, mean over seeds and datasets. In float32 (a) the gap created by the perturbation is preserved but does not grow. Under bfloat16 with stochastic rounding (b) the rounding itself separates the copies, including those of the naive split.}
-    \label{fig:divergence}
-\end{figure}
-
 \ifdefined\TABLESINAPPENDIX\else\input{lr_acc_tables}\fi
 
 

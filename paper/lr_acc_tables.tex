@@ -1,3 +1,10 @@
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\figwidth]{pair_divergence.png}
+    \caption{\textbf{Distance between the two copies of each split unit} during fine-tuning of SmolLM-360M, mean over seeds and datasets. In float32 (a) the gap created by the perturbation is preserved but does not grow. Under bfloat16 with stochastic rounding (b) the rounding itself separates the copies, including those of the naive split.}
+    \label{fig:divergence}
+\end{figure}
+
 % Learning-rate sweep, GSM8K accuracy and ablation tables. In the body by default; a venue file that
 % defines \TABLESINAPPENDIX (COLM, 9-page limit) moves them to the appendix.
 \begin{table}[t]
