@@ -1,6 +1,12 @@
 % Appendix of the paper, shared by all venue versions (see body.tex).
 \input{notation}
 
+\ifdefined\TABLESINAPPENDIX
+\section{Learning-Rate Sweep, Accuracy and Ablations}
+Tables~\ref{tab:lr}, \ref{tab:accuracy} and~\ref{tab:ablation} are discussed in Section~\ref{sec:results}.
+\input{lr_acc_tables}
+\fi
+
 \section{Proofs}
 \label{app:proofs}
 We use the notation of Section~\ref{sec:method}. For a seed block with parameters $\tilde\theta=(\tilde W_{\mathrm{gate}},\tilde W_{\mathrm{up}},\tilde W_{\mathrm{down}})$, the split block $\theta'=\Split(\tilde\theta)$ has copies $W^{(k)}_{\mathrm{gate}},W^{(k)}_{\mathrm{up}}\in\R^{\dff\times d}$ (the top and bottom halves of $\Wg'$ and $\Wu'$) and $W^{(k)}_{\mathrm{down}}\in\R^{d\times\dff}$ (the left and right halves of $\Wd'$), $k\in\{1,2\}$. We say that $\theta'$ is \emph{split-consistent with} $\tilde\theta$ if $W^{(k)}_{\mathrm{gate}}=\tilde W_{\mathrm{gate}}$, $W^{(k)}_{\mathrm{up}}=\tilde W_{\mathrm{up}}$ and $W^{(k)}_{\mathrm{down}}=\tfrac12\tilde W_{\mathrm{down}}$ for both $k$, i.e.\ if $\theta'=\Split(\tilde\theta)$.

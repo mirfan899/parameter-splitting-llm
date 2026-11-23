@@ -1,0 +1,28 @@
+% Learning-rate sweep, GSM8K accuracy and ablation tables. In the body by default; a venue file that
+% defines \TABLESINAPPENDIX (COLM, 9-page limit) moves them to the appendix.
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{\textbf{Best learning rate per model} (GSM8K, seed 42; sweep over $\{1,2,5,10\}\times10^{-5}$): relative perplexity reduction (\%) of the seed and of DPS-LLM, each at its own best rate.}
+\label{tab:lr}
+\begin{adjustbox}{max width=\columnwidth}\input{tables/lr.tex}\end{adjustbox}
+\end{table}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{\textbf{GSM8K exact-match accuracy (\%)} on 50 test problems before fine-tuning and after it (mean over seeds).}
+\label{tab:accuracy}
+\begin{adjustbox}{max width=\columnwidth}\input{tables/accuracy.tex}\end{adjustbox}
+\end{table}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{\textbf{Ablations} on SmolLM-360M/GSM8K, float32, seed 42, 25 updates (half the benchmark budget, so the reductions are smaller than in Table~\ref{tab:empirical_results}). \emph{Init drift}: change of validation perplexity caused by the split (seed: 5.13). \emph{Red.}: relative perplexity reduction after fine-tuning. \emph{Pair dist.}: relative distance between the copies after fine-tuning.}
+\label{tab:ablation}
+\begin{adjustbox}{max width=\columnwidth}\input{tables/ablation.tex}\end{adjustbox}
+\end{table}
