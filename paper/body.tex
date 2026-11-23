@@ -26,7 +26,7 @@ First, the expansion must be \emph{function-preserving}, so that the grown model
 Second, the duplicated parameters must be \emph{distinguishable}; otherwise identical copies receive identical gradients and the added capacity is never used \citep{chen2015net2net}.
 Existing work on Transformers has addressed these requirements for pre-LayerNorm blocks with ReLU or GELU feed-forward layers \citep{chen2022bert2bert,wang2024lemon}, but gated SwiGLU blocks \citep{shazeer2020glu}, which are now standard in LLaMA, Mistral, Gemma, Qwen and SmolLM, multiply two projections element-wise, so naive duplication doubles the block's output.
 
-We adapt \emph{Discriminative Parameter Splitting} \citep{irfan2021discriminative}, originally developed for growing LSTM acoustic models, to SwiGLU Transformers, and ask whether it delivers on both requirements when a pre-trained LLM is fine-tuned. Our contributions are:
+We adapt \emph{Discriminative Parameter Splitting} \citep{anon2021discriminative}, originally developed for growing LSTM acoustic models, to SwiGLU Transformers, and ask whether it delivers on both requirements when a pre-trained LLM is fine-tuned. Our contributions are:
 \begin{itemize}
     \item \textbf{An exact function-preserving SwiGLU split with drift-cancelling noise.} Duplicating the rows of $W_{gate}$ and $W_{up}$ and the columns of $\tfrac{1}{2}W_{down}$ doubles $d_{ffn}$ with provably identical output (Theorem~\ref{thm:invariance}), and a polarity-signed, anti-symmetric perturbation cancels first-order drift (Proposition~\ref{prop:drift}). Both hold on real checkpoints.
     \item \textbf{A split is a learning-rate change.} Under Adam, an exact split trains like its seed with a doubled learning rate on $W_{down}$ (Proposition~\ref{prop:lr}). We introduce the matched control this implies and show that it reproduces the split's gains.
@@ -60,7 +60,7 @@ Sparse upcycling \citep{komatsuzaki2022sparse} initialises MoE experts \citep{sh
 LoRA \citep{hu2021lora} fixes the adapter rank in advance; AdaLoRA \citep{zhang2023adalora} and DyLoRA \citep{valipour2023dylora} adapt the rank during training. Rank doubling by parameter splitting (\appref{app:regimes}) is a complementary, function-preserving way to increase adapter capacity.
 
 \paragraph{Discriminative splitting in speech.}
-\citet{irfan2021discriminative} grew LSTM-RNN acoustic models by duplicating rows and columns of weight matrices and injecting a polarity-preserving perturbation, reporting faster convergence, less over-training and a 1.2\% absolute word-error-rate reduction over Xavier initialisation on a Kaldi/VoxForge recipe. This paper transfers that recipe to Transformers and adds the invariance scaling and the anti-symmetric pairing.
+\citet{anon2021discriminative} grew LSTM-RNN acoustic models by duplicating rows and columns of weight matrices and injecting a polarity-preserving perturbation, reporting faster convergence, less over-training and a 1.2\% absolute word-error-rate reduction over Xavier initialisation on a Kaldi/VoxForge recipe. This paper transfers that recipe to Transformers and adds the invariance scaling and the anti-symmetric pairing.
 
 % -----------------------------------------------------------------------------
 \section{Method}
@@ -94,7 +94,7 @@ Because every block is invariant and the residual stream, attention and normalis
 \subsection{Calculated Anti-Symmetric Noise}
 \label{sec:noise}
 If $\Delta=0$, the two copies of every neuron are identical and receive identical gradients for the rest of training, so the expanded model has no more effective capacity than the seed \citep{chen2015net2net}.
-Isotropic Gaussian noise breaks the tie but is sign-agnostic: it flips the polarity of small weights, which \citet{irfan2021discriminative} found harmful for pre-trained LSTMs.
+Isotropic Gaussian noise breaks the tie but is sign-agnostic: it flips the polarity of small weights, which \citet{anon2021discriminative} found harmful for pre-trained LSTMs.
 We instead use a perturbation whose sign is dictated by the weight it perturbs. For a weight matrix $W$ with element-wise standard deviation $\sigma_W$, draw $u\sim\mathcal{U}(0,1)$ and $n\sim\mathcal{N}(0,1)$ independently per element and set
 \begin{align}
     f(W) &= \big|(u-\tfrac{1}{2})\cdot C\,\sigma_W\cdot n\big|, \label{eq:f}\\
