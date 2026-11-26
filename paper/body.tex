@@ -59,6 +59,14 @@ The maximal-update parameterisation ($\mu$P) \citep{yang2021tensor} prescribes h
 \paragraph{Neuron splitting and symmetry breaking.}
 Splitting steepest descent \citep{liu2019splitting}, Firefly descent \citep{wu2020firefly} and GradMax \citep{evci2022gradmax} choose which neurons to split and how to perturb the copies from second-order or gradient information. Splitting steepest descent already displaces the two offspring of a neuron in opposite directions, $\theta\pm\varepsilon v$; we use the same anti-symmetric pairing with a gradient-free direction and analyse its effect on the output drift. The sign-preserving form of the perturbation follows \citet{\thesiskey}, who grew LSTM acoustic models by splitting.
 
+\paragraph{Optimizer state and symmetry in width growth.}
+Concurrent work studies what happens to the optimizer when a network is widened by copying.
+\citet{yu2026sparkling} note that copied blocks receive identical gradients and, with symmetrically copied AdamW state, identical updates; they break the symmetry by resetting the optimizer state of the new parameters and re-warming their learning rate, and report that copy-based expansion recovers more slowly than RMS-preserving random initialisation when a mixture-of-experts model with 0.5B active parameters is widened during pre-training.
+\citet{unlu2026preservation} treat the width growth of a small language model as a choice among warm starts that differ in how weights, AdamW moments and the schedule are inherited, and find that the best choice depends on the continuation regime.
+\citet{sareen2026symmetry} analyse neuron duplication and splitting at zero-loss minima, show that it acts as a diagonal preconditioner of the Hessian, and relate this to larger tolerable learning rates, with experiments on small MLPs, a ConvNet and a character-level Transformer.
+\citet{lok2026growth} measure the capacity that depth growth adds through the rank of the functional Jacobian.
+To our reading, none of these derives the exact hyperparameter map of Theorem~\ref{thm:lr}, and none compares a grown model with its own seed trained under the corresponding learning rate; that comparison is the matched control we evaluate.
+
 \paragraph{Mixture-of-Experts and adapters.}
 Sparse upcycling \citep{komatsuzaki2022sparse,he2024upcycling} initialises MoE experts \citep{shazeer2017outrageously,lepikhin2021gshard,fedus2022switch,jiang2024mixtral} by cloning a dense MLP, and adapter methods grow the LoRA rank \citep{hu2021lora,zhang2023adalora,valipour2023dylora}. Both create identical copies and face the same symmetry problem; we describe the corresponding operators in \appref{app:regimes} but do not evaluate them.
 
