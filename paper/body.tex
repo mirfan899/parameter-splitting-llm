@@ -236,7 +236,6 @@ An earlier run used pure bfloat16 with round-to-nearest updates, no matched cont
 \toprule
 \textbf{Setting} & \textbf{Value} \\
 \midrule
-Hardware & Kaggle, 2$\times$ NVIDIA T4 (16\,GB); runs sequential; layers of the ${\geq}$1B models spread over both GPUs \\
 Precision & float32; or bfloat16 weights with stochastic-rounding AdamW ($^\dagger$) \\
 Optimiser & AdamW \citep{loshchilov2019adamw}, $\beta{=}(0.9,0.999)$, $\epsilon{=}10^{-8}$, weight decay $0.01$ \\
 Learning rate & $2\times10^{-5}$, constant, no warm-up ($4\times10^{-5}$ on $\Wd$ for the control) \\
