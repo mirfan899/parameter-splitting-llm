@@ -9,17 +9,7 @@
 % The method's origin is the author's thesis: named in camera-ready and arXiv builds, anonymous in submissions.
 \ifdefined\FINAL\def\thesiskey{irfan2021discriminative}\else\ifdefined\ARXIV\def\thesiskey{irfan2021discriminative}\else\def\thesiskey{anon2021discriminative}\fi\fi
 
-\begin{abstract}
-Function-preserving width expansion grows a pre-trained network without changing its output, and is usually evaluated by fine-tuning the grown model and its seed with the same hyperparameters.
-We show that this comparison is confounded.
-For the SwiGLU feed-forward blocks of modern large language models (LLMs), the standard split, which duplicates the rows of the gate and up projections and halves the duplicated columns of the down projection, is \emph{exactly} equivalent under AdamW to training the unexpanded seed with twice the learning rate on the down projection; we give the complete hyperparameter map, including Adam's $\epsilon$ and decoupled weight decay.
-The equivalence implies a matched control, which we evaluate on eight open-weight models from 360M to 1.7B parameters, two datasets and five seeds (three for Llama-3.2-1B).
-The control reproduces the effect of three split variants (exact duplication, Gaussian noise, and an anti-symmetric, sign-preserving perturbation) in every setting: within $0.18$ perplexity points in 15 of 18 settings and within seed noise in the other three, and the 95\% confidence interval of the difference lies within $\pm1$ point in \ciOne{} of \ciN{} split--control comparisons.
-Both the apparent gains of splitting (up to $+3.7$ points) and its losses (up to $-6.8$) are therefore step-size effects.
-Symmetry-breaking perturbations do not make the added capacity useful: in float32 the distance between paired neurons is preserved but not amplified during our 50-update fine-tuning runs, and at each model's best learning rate the split model, with 54--75\% more parameters, is ahead of its seed in only three of nine settings.
-We also show that pairing the perturbations anti-symmetrically removes every odd-order term of the output drift, which keeps the perplexity change at the split at the float32 noise floor ($\le1.3\times10^{-6}$, against up to $2.1\times10^{-4}$ for Gaussian noise of the same size) and 11--50 times below that of Gaussian noise at larger perturbation scales, and that in bfloat16 a perturbation of the usual size is rounded away.
-Our experiments are short fine-tuning runs (50 updates); within this regime, they indicate that growth methods should be compared against matched learning-rate controls, and that symmetry breaking should be measured rather than assumed.
-\end{abstract}
+\input{abstract}
 
 % -----------------------------------------------------------------------------
 \section{Introduction}
