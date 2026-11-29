@@ -1,0 +1,46 @@
+{
+  "preset": "MEDIUM",
+  "group": "qwen3b",
+  "tasks": [
+    "GSM8K",
+    "Alpaca"
+  ],
+  "LR": 2e-05,
+  "BATCH_SIZE": 1,
+  "ACCUM_STEPS": 2,
+  "MAX_LEN": 256,
+  "GRAD_CLIP": 1.0,
+  "C_SCALE": 0.0001,
+  "SYM_EVERY": 25,
+  "ACC_MAX_NEW_TOKENS": 256,
+  "ACC_BATCH": 8,
+  "DATA_SEED": 0,
+  "SEEDS": [
+    42,
+    43,
+    44
+  ],
+  "STEPS": 100,
+  "TRAIN_EXAMPLES": 256,
+  "EVAL_EXAMPLES": 100,
+  "ACC_EXAMPLES": 50,
+  "OPT": "adamw",
+  "models": [
+    {
+      "shard": true,
+      "gated": false,
+      "name": "Qwen2.5-3B",
+      "id": "Qwen/Qwen2.5-3B-Instruct",
+      "precision": "bf16_sr",
+      "C": 0.01,
+      "layers": "quarter"
+    }
+  ],
+  "methods": [
+    "Base (no split)",
+    "Base (2x W_down lr)",
+    "Naive split",
+    "Gaussian split",
+    "DPS-LLM"
+  ]
+}
