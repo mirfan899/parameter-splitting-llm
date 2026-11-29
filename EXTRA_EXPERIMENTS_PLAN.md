@@ -73,4 +73,4 @@ Everything not listed here is the MEDIUM protocol (lr 2e-5 AdamW, 100 steps = 50
 sgd, long_qwen, long_smol, qwen3b, bigeval_qwen, bigeval_smol are in Section "Additional checks" (sec:extra, table tab:extra,
 generator extra_table/extra_macros in make_paper_tables.py, which reads results/extra_*). SGD prediction confirmed in 5/6 settings to
 <= 2e-4 points; the sixth (Qwen2.5-0.5B/Alpaca, lr chosen on GSM8K) is unstable for every condition, gap 0.019 mean / 0.056 worst seed.
-3B pilot chose every fourth layer (every second ran out of memory). Pending: bigeval_smol2, code1, code2 (rerun the generator when in).
+3B pilot chose every fourth layer (every second ran out of memory). code1, code2, bigeval_smol2 added the same day (paragraph "A third dataset"; code max gap 0.60). All extra experiments are in the paper.
