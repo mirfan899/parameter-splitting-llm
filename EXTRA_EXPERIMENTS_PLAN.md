@@ -7,8 +7,9 @@ Current protocol (results/part*_medium_*): MEDIUM preset, 100 steps, 256 train /
 50 problems, 3 seeds (42-44), AdamW lr 2e-5, models 360M-1.7B, matched control "Base (2x W_down lr)" already included.
 
 ## A. Tighter statistics (cheapest, do first)
-- DONE 2026-11-28 (partly): seeds 45-46 on seven of eight models (all but Llama-3.2-1B, gated), Kaggle account
-  muzammalhassan1, results/*_s45_2026-11-27; tables, figure and text now use five seeds. Validation and GSM8K
+- DONE 2026-11-28 (partly): seeds 45-46 on all eight models, Kaggle account muzammalhassan1,
+  results/*_s45_*; Llama-3.2-1B from the ungated mirror unsloth/Llama-3.2-1B-Instruct (identical weights). Tables,
+  figure and text now use five seeds. Validation and GSM8K
   sizes unchanged (100 / 50).
 - Seeds 42-44 -> 42-46 (5 seeds) on all eight models, so the equivalence CIs are narrower.
 - Validation perplexity on 1,000+ held-out sequences instead of 100-200.
