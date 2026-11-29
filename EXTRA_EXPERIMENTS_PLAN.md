@@ -68,3 +68,9 @@ Everything not listed here is the MEDIUM protocol (lr 2e-5 AdamW, 100 steps = 50
   (pair distance grows) over the longer run?
 - E (`code1`, `code2`): CodeAlpaca-20k (sahil2801/CodeAlpaca-20k, CC BY 4.0) as a third dataset, Alpaca-style format and
   disjoint held-out slice, all eight models (Llama from the identical ungated mirror), MEDIUM protocol, seeds 42-44.
+
+## Results in the paper (2026-11-29)
+sgd, long_qwen, long_smol, qwen3b, bigeval_qwen, bigeval_smol are in Section "Additional checks" (sec:extra, table tab:extra,
+generator extra_table/extra_macros in make_paper_tables.py, which reads results/extra_*). SGD prediction confirmed in 5/6 settings to
+<= 2e-4 points; the sixth (Qwen2.5-0.5B/Alpaca, lr chosen on GSM8K) is unstable for every condition, gap 0.019 mean / 0.056 worst seed.
+3B pilot chose every fourth layer (every second ran out of memory). Pending: bigeval_smol2, code1, code2 (rerun the generator when in).

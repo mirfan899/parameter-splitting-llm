@@ -33,3 +33,12 @@
 \label{tab:ablation}
 \begin{adjustbox}{max width=\columnwidth}\input{tables/ablation.tex}\end{adjustbox}
 \end{table}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{\textbf{Additional checks} (Section~\ref{sec:extra}): relative perplexity reduction (\%), mean over seeds 42--44. \emph{2$\times$ $\Wd$}: the Adam control; \emph{SGD ctrl}: $0.5\times$ lr on $\Wg,\Wu$ and $2\times$ on $\Wd$, the control Remark~\ref{rem:sgd} predicts for SGD. $\max|\Delta|$: largest gap between a split and the control matching the optimiser. \emph{div.}: training diverged. $^\dagger$: bfloat16 with stochastic rounding, \bigLayers{} layer split.}
+\label{tab:extra}
+\begin{adjustbox}{max width=\columnwidth}\input{tables/extra.tex}\end{adjustbox}
+\end{table}

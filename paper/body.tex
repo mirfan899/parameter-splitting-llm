@@ -6,6 +6,7 @@
 \providecommand{\ethicsheading}{Ethics Statement} % ICML: Impact Statement
 \input{notation}
 \input{tables/ci}
+\input{tables/extra_macros}
 % The method's origin is the author's thesis: named in camera-ready and arXiv builds, anonymous in submissions.
 \ifdefined\FINAL\def\thesiskey{irfan2021discriminative}\else\ifdefined\ARXIV\def\thesiskey{irfan2021discriminative}\else\def\thesiskey{anon2021discriminative}\fi\fi
 
@@ -28,7 +29,7 @@ In other words, until the copies separate, the grown model \emph{is} the seed wi
 
 \paragraph{Contributions.}
 \begin{itemize}
-    \item \textbf{An exact equivalence (Theorem~\ref{thm:lr}).} Under AdamW, the trajectory of an exactly split model coincides with that of the seed trained with learning rate $2\eta$, weight decay $\lambda/2$ on $\Wd$ and $\epsilon$ doubled on $\Wg$ and $\Wu$. The same argument gives the SGD counterpart, and it relates the shared-learning-rate comparison to the width scaling prescribed by $\mu$P \citep{yang2021tensor}.
+    \item \textbf{An exact equivalence (Theorem~\ref{thm:lr}).} Under AdamW, the trajectory of an exactly split model coincides with that of the seed trained with learning rate $2\eta$, weight decay $\lambda/2$ on $\Wd$ and $\epsilon$ doubled on $\Wg$ and $\Wu$. The same argument gives the SGD counterpart, which we confirm experimentally, and it relates the shared-learning-rate comparison to the width scaling prescribed by $\mu$P \citep{yang2021tensor}.
     \item \textbf{A matched control and a controlled benchmark.} On eight open-weight models (360M--1.7B, four families), two datasets, five conditions and five seeds, the control reproduces the effect of every split variant we test, including its apparent gains and losses relative to the seed. At each model's best learning rate, the split model is not consistently better than the seed.
     \item \textbf{No symmetry breaking during fine-tuning.} Neither Gaussian noise nor an anti-symmetric, sign-preserving perturbation separates the copies within 50 updates: the distance between them is preserved but does not grow, which we explain by the scale invariance of Adam.
     \item \textbf{Drift and precision of the perturbation.} Anti-symmetric pairing makes the output drift an even function of the perturbation (Proposition~\ref{prop:drift}), so the split changes perplexity no more than floating-point re-association does, and 11--50 times less than Gaussian noise of the same size at larger perturbation scales. In bfloat16 a perturbation of relative size $10^{-4}$ is rounded away; we give a protocol under which it survives.
@@ -170,7 +171,7 @@ Since $\epsilon=10^{-8}$ is negligible against $\sqrt{\nu_t}$ for all but vanish
 
 \begin{remark}[SGD]
 \label{rem:sgd}
-With SGD and no weight decay, the same gradient identity gives a different map: the exactly split model follows the seed trained with learning rate $\eta/2$ on $\Wg,\Wu$ and $2\eta$ on $\Wd$, because SGD does not normalise the halved gradient of the incoming weights.
+With SGD and no weight decay, the same gradient identity gives a different map: the exactly split model follows the seed trained with learning rate $\eta/2$ on $\Wg,\Wu$ and $2\eta$ on $\Wd$, because SGD does not normalise the halved gradient of the incoming weights. With momentum the map is the same, since the momentum buffer is linear in the gradients. Section~\ref{sec:extra} tests this prediction.
 \end{remark}
 
 \begin{remark}[Relation to $\mu$P]
@@ -270,6 +271,22 @@ GSM8K exact match on 50 problems is a coarse measure (Table~\ref{tab:accuracy}),
 \paragraph{Pilot in pure bfloat16.}
 With round-to-nearest bfloat16, the perturbation with $C{=}10^{-4}$ is absorbed by rounding: the two copies of every unit kept a cosine similarity of $1.0000$ for 100 updates, and the three splits were statistically indistinguishable ($p\ge0.09$). An emulation of bfloat16 rounding on $\mathcal{N}(0,0.02^2)$ weights shows why: at $C{=}10^{-4}$ the copies differ in only 0.6\% of entries, against 42\% at $C{=}10^{-2}$. The same run also lost most small updates, since an update of $2\times10^{-5}$ is below half a bfloat16 unit in the last place for most weights; SmolLM-360M's seed improved its perplexity by 5.3\% in that run despite twice as many updates, against 28.6\% in float32 here.
 
+\subsection{Additional checks}
+\label{sec:extra}
+Further experiments, specified with their predictions and decision rules before they were run, test the second optimiser, a longer horizon, a larger model and larger evaluation sets (Table~\ref{tab:extra}). Unless stated otherwise they use the protocol above with seeds 42--44.
+
+\paragraph{SGD: a different control, predicted in advance.}
+Remark~\ref{rem:sgd} predicts that under SGD the exact split follows the seed trained with $\eta/2$ on $\Wg,\Wu$ and $2\eta$ on $\Wd$, not the Adam control (2$\times$ on $\Wd$ only). We fine-tuned the three float32 models with SGD (momentum 0.9, no weight decay, no gradient clipping, which would break the equivalence by construction), at the learning rate at which the seed's GSM8K perplexity fell most among $\{10^{-3},10^{-2},10^{-1}\}$ (\sgdLrs). In \sgdStableN{} of \sgdN{} settings the naive split and the predicted SGD control differ by at most \sgdMaxSeedDiff{} points in any seed, i.e.\ they follow the same trajectory up to floating-point rounding, while the Adam control is clearly different (by up to \sgdAdamGap{} points on \sgdAdamGapWhere{}, against a seed standard deviation of \sgdAdamGapSd{}). The Gaussian and anti-symmetric splits also match the SGD control. In the remaining setting, \sgdUnstWhere{}, the learning rate chosen on GSM8K makes training unstable for every condition (the seed and the Adam control diverge, and perplexity rises for the others); there the split and the SGD control still agree to \sgdUnstMean{} points on average and \sgdUnstMaxSeed{} in the worst seed. The control therefore depends on the optimiser exactly as the theory says, which a capacity explanation would not predict.
+
+\paragraph{A ten times longer run.}
+With 1{,}000 training sequences (500 updates instead of 50) on Qwen2.5-0.5B and SmolLM-360M, every split stays within \longMaxGap{} points of the matched control in all \longN{} settings. The copies still do not separate: in float32 the relative distance between them is \distQwenStart{} at the split and \distQwenEnd{} after 500 updates on Qwen2.5-0.5B (\distSmolStart{} and \distSmolEnd{} on SmolLM-360M).
+
+\paragraph{A 3B model.}
+Splitting every layer of Qwen2.5-3B (to about 5.5B parameters) does not fit in two 16\,GB GPUs with our bfloat16 recipe. A pre-registered five-step memory pilot chose the largest subset that fits, \bigLayers{} layer; in every condition, including the seed and the control, only the feed-forward blocks of those layers are trained. The splits stay within \bigMaxGap{} points of the control, inside the seed noise of the GSM8K runs. As in the other bfloat16 runs, stochastic rounding separates the copies by itself (relative distance \distBigStart{} at the split, \distBigEnd{} after 50 updates for DPS-LLM).
+
+\paragraph{Larger evaluation sets.}
+Measured on 1{,}000 validation sequences and 500 GSM8K problems (Qwen2.5-0.5B and SmolLM-360M, the same training runs as seeds 42--44), the splits stay within \evalMaxGap{} points of the control. On 500 problems the accuracy pattern of Table~\ref{tab:accuracy} is confirmed for Qwen2.5-0.5B: \evalAccInit\% before fine-tuning, \evalAccBase\% for the seed and \evalAccLo--\evalAccHi\% for the control and all three splits.
+
 \ifdefined\TABLESINAPPENDIX\else\input{lr_acc_tables}\fi
 
 
@@ -283,7 +300,7 @@ Our evidence is limited to short fine-tuning; whether larger perturbations, sadd
 
 % -----------------------------------------------------------------------------
 \section*{Limitations}
-\textbf{Scale.} We evaluate eight models up to 1.7B parameters, fine-tuned for 50 optimiser updates on 256 examples; capacity effects may only appear with larger models, larger datasets or longer training, and in pre-training rather than fine-tuning.
+\textbf{Scale.} The main benchmark uses eight models up to 1.7B parameters, fine-tuned for 50 optimiser updates on 256 examples; the additional checks extend this only to 500 updates on two small models and to Qwen2.5-3B with \bigLayers{} layer split. Capacity effects may only appear with larger models, larger datasets or much longer training, and in pre-training rather than fine-tuning.
 \textbf{Statistics.} Five seeds per condition detect only differences of about a tenth of a point; the learning-rate sweep and the ablations use a single seed, the ablations use half the benchmark budget (25 updates), and the sweep does not bracket the best rate of SmolLM-360M and SmolLM2-1.7B. Equivalence to the control is shown by confidence intervals with four degrees of freedom, which are still wide in the noisiest settings.
 \textbf{Recipe.} The instruction-tuned checkpoints are fine-tuned on plain-text templates without their chat format, which lowers GSM8K accuracy for several of them; all conditions share this recipe.
 \textbf{Precision.} The five models of 1B parameters and more use bfloat16 with stochastic rounding and a larger perturbation than the float32 models, so their perturbation condition is not identical; on SmolLM-360M the two protocols agree within $0.2$ points for every condition.
