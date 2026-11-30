@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 ./build_all.sh >/dev/null                       # refresh tables/PDFs and paper_arxiv.bbl
 rm -rf arxiv-source arxiv-source.zip && mkdir -p arxiv-source/tables
-{ echo '\def\ARXIV{1}'; cat paper_acl.tex; } > arxiv-source/main.tex
+{ echo '\pdfoutput=1'; echo '\def\ARXIV{1}'; cat paper_acl.tex; } > arxiv-source/main.tex
 cp abstract.tex acl.sty acl_natbib.bst natbib.sty appendix.tex body.tex notation.tex lr_acc_tables.tex \
    dps_llm_training_curve.png multi_model_benchmark_comparison.png pair_divergence.png arxiv-source/
 cp tables/*.tex arxiv-source/tables/
